@@ -1,8 +1,6 @@
-"""Le rendu : une `Scene` et un instant -> une image Skia.
+"""Rendering: a `Scene` and an instant give a Skia image.
 
-Déplacé du compositeur de HiLite sans réécriture ; seuls les chemins d'import ont
-changé. `render_frame` est le point d'entrée d'une frame, `frames` itère toute la
-scène à sa cadence.
+`render_frame` renders one frame; `frames` iterates the whole scene at its frame rate.
 """
 
 from .compositor import frame_count, frames, render_frame

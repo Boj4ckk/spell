@@ -1,19 +1,8 @@
-"""L'encodage d'une scène — l'orchestrateur qui confie les frames à ffmpeg.
+"""Encoding: frames from the compositor go to ffmpeg.
 
-Le partage des rôles est strict : le compositeur produit des frames, ffmpeg
-encode. Le sens de dépendance l'est aussi — ce module connaît le compositeur
-(et l'audio), aucun des deux ne le connaît. L'invariant n'est pas confié à la
-bonne volonté : `services/edition/encoder` est déclaré dans la section
-`packages` d'`architecture/architecture.json` avec le compositeur et l'audio
-pour voisins autorisés, donc l'inversion fait rougir la gate d'architecture.
-
-Ce module n'est PAS le seul à parler à ffmpeg, contrairement à ce qu'il
-annonçait : `compositor/decoder.py` tient déjà un processus ffmpeg ouvert par
-source. C'est le seul à ENCODER, ce qui suffit au découpage — la preuve reste
-que le compositeur ne connaît pas ce module, pas un monopole inexact.
-
-Les contrôles de ce module restent, côté HiLite, dans le paquet `encoder` de son
-arbre ; `spell` n'embarque pas ses instruments (autre phase).
+The compositor produces frames and ffmpeg encodes; this module knows the
+compositor and audio, neither knows it. It is the only module that ENCODES (the
+decoder also talks to ffmpeg, one process per source).
 """
 
 import contextlib
@@ -30,52 +19,35 @@ from spell.scene import Scene
 
 Chemin = Union[str, Path]
 
-# Le format du TUBE, et celui de la piste encodée : le MÊME, choisi pour qu'il
-# n'y ait rien à convertir entre les deux.
+# Format of the PIPE and of the encoded track: the SAME, so nothing converts between them.
+# `skia.Image.tobytes()` returns the surface's native bytes, measured premultiplied `kBGRA_8888`, and is
+# 20x cheaper than `toarray()` (0.54 ms versus 11.05 ms on a 1080x1920 frame): it shares the internal
+# buffer instead of copying and swapping channels.
 #
-# `skia.Image.tobytes()` rend les octets natifs de la surface, mesurés
-# `kBGRA_8888` prémultipliés — et 20× moins cher qu'un détour par `toarray()`
-# (0,54 ms contre 11,05 ms sur une frame 1080×1920), parce qu'il partage le
-# tampon interne au lieu de le recopier et de permuter les canaux.
+# `bgr0` declares those bytes with the 4th as PADDING, defusing two traps: BYTE ORDER (Skia's BGRA
+# described as it is, not `rgba`: a red/blue swap is silent on greys) and PREMULTIPLIED ALPHA (a
+# padding byte is no alpha, so nobody can unmultiply it wrongly).
 #
-# `bgr0` déclare ces mêmes octets en annonçant le 4ᵉ comme du REMPLISSAGE, et
-# désamorce les deux pièges d'un coup : l'ORDRE DES OCTETS, parce qu'on décrit
-# le BGRA de Skia tel qu'il est au lieu de le dire `rgba` — l'inversion
-# rouge/bleu est silencieuse sur des gris ; et l'ALPHA PRÉMULTIPLIÉ, parce
-# qu'un octet de remplissage n'est plus un alpha et que plus personne ne peut
-# le dé-multiplier de travers.
+# ffv1 accepts `bgr0` NATIVELY (`ffmpeg -h encoder=ffv1` lists it and offers no 8-bit `gbrp`), so nothing
+# goes through swscale: no YUV conversion, no chroma subsampling; round-trip bit equality is structural.
 #
-# ffv1 accepte `bgr0` NATIVEMENT — vérifié : `ffmpeg -h encoder=ffv1` le liste
-# et n'offre aucun `gbrp` 8 bits. Rien ne passe donc par swscale : aucune
-# conversion vers YUV, aucun sous-échantillonnage de chrominance. L'égalité au
-# bit de l'aller-retour n'est pas une chance, elle est structurelle.
-#
-# ATTENTION : ceci est le format du TUBE, celui qu'on DÉCLARE à l'entrée du
-# rawvideo — pas celui de la SORTIE. Confondre les deux était le défaut : un
-# défaut de sortie `bgr0` est refusé par libx264, qui retombe alors en silence
-# sur `yuv444p` — un encodage qui « marche » sans être celui qu'on a demandé.
-# La sortie a donc son propre défaut, `yuv420p` (voir `encode`).
+# WARNING: this is the format DECLARED at the rawvideo input, not the OUTPUT's. A `bgr0` output default
+# is refused by libx264, which silently falls back to `yuv444p`: an encode that "works" without being
+# the one requested. Output has its own default, `yuv420p` (see `encode`).
 PIXEL_FORMAT = "bgr0"
 BYTES_PER_PIXEL = 4
 
-# Le débit de l'AAC est DÉCLARÉ. §0 le range parmi les « inconnues gratuites » :
-# ne pas le fixer revient à hériter du défaut de l'encodeur, qui peut changer
-# sans qu'une ligne du dépôt bouge. 192 kb/s est confortable pour de la stéréo
-# 48 kHz, et c'est le seul endroit où l'AAC est encodé (jamais d'ADTS, §3.1).
+# AAC bitrate is DECLARED: leaving it unset inherits the encoder default, which can change without a
+# line of this repo moving. 192 kb/s is comfortable for 48 kHz stereo; the only place AAC is encoded.
 DEBIT_AAC = "192k"
 
 
 class EncoderError(RuntimeError):
-    """Un échec d'ffmpeg, qui PORTE sa sortie d'erreur.
-
-    Elle existe pour que l'échec soit bruyant : un encodeur qui échoue en
-    silence laisse un fichier tronqué que personne ne remarque avant la
-    livraison, et le diagnostic est précisément dans le stderr d'ffmpeg.
-    """
+    """An ffmpeg failure, CARRYING its stderr: a silent encoder failure leaves a truncated file nobody notices."""
 
 
 def _echec(args: list[str], code: int, erreur: bytes) -> EncoderError:
-    """L'exception d'un appel raté : la commande, puis la plainte d'ffmpeg."""
+    """Return the exception of a failed call: the command, then ffmpeg's complaint."""
     return EncoderError(
         f"{args[0]} a rendu {code}\n"
         f"  commande : {' '.join(args)}\n"
@@ -84,10 +56,11 @@ def _echec(args: list[str], code: int, erreur: bytes) -> EncoderError:
 
 
 def _capture(args: list[str]) -> bytes:
-    """Lance l'outil et rend sa sortie standard — ou lève avec son stderr.
+    """Run the tool and return its stdout.
 
-    Jamais de `shell=True` : les arguments restent une liste, donc un chemin
-    qui contient une espace ou un point-virgule n'est jamais réinterprété.
+    Raises:
+        EncoderError: non-zero exit (stderr included). Never `shell=True`: arguments
+            stay a list, so a path with a space or semicolon is never reinterpreted.
     """
     done = subprocess.run(args, capture_output=True, check=False)
     if done.returncode:
@@ -98,11 +71,10 @@ def _capture(args: list[str]) -> bytes:
 def _command(
     scene: Scene, path: Chemin, codec: str, pixel_format: str
 ) -> list[str]:
-    """La commande d'encodage, isolée pour être lisible dans un message d'erreur.
+    """Return the encode command, isolated so an error message can show it.
 
-    La cadence et la taille sont DÉCLARÉES à l'entrée : du rawvideo n'a pas
-    d'en-tête, donc ffmpeg ne peut les deviner, et s'y tromper décalerait
-    silencieusement toute la séquence.
+    Frame rate and size are DECLARED at input: rawvideo has no header, ffmpeg cannot
+    guess them, and a mistake would silently shift the whole sequence.
     """
     return [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -111,7 +83,7 @@ def _command(
         "-s", f"{scene.width}x{scene.height}",
         "-r", str(scene.fps),
         "-i", "-",
-        "-an",  # l'audio est hors périmètre : vidéo muette
+        "-an",  # audio is out of scope here: silent video
         "-c:v", codec,
         "-pix_fmt", pixel_format,
         str(path),
@@ -119,13 +91,12 @@ def _command(
 
 
 def _plan_audio(scene: Scene) -> plan_audio.Plan:
-    """Traduit `scene.audio` en plan audio — un `Clip` de plan par `AudioClip`.
+    """Translate `scene.audio` into an audio plan, one plan `Clip` per `AudioClip`.
 
-    L'indirection est honnête (§5.3) : c'est l'ENCODEUR qui orchestre les deux
-    côtés, donc le paquet `audio` ne connaît pas `Scene`. Les clips inaudibles
-    (gain nul, durée nulle) sont filtrés par `planifie`, si bien qu'une scène
-    dont tous les clips sont inaudibles rend un plan VIDE — traité comme une
-    scène sans audio, court-circuit muet compris (§5.2).
+    The encoder orchestrates both sides, so the `audio` module never knows `Scene`.
+    Inaudible clips (zero gain or duration) are filtered by `planifie`: a scene whose
+    clips are all inaudible gives an EMPTY plan, treated as no audio (silent
+    short-circuit included).
     """
     return plan_audio.planifie(
         plan_audio.Clip(
@@ -142,18 +113,15 @@ def _plan_audio(scene: Scene) -> plan_audio.Plan:
 def _encode_video(
     scene: Scene, path: Chemin, codec: str, pixel_format: str
 ) -> Path:
-    """Encode TOUTE la scène, muette, dans `path` — le chemin d'aujourd'hui.
+    """Encode the WHOLE scene, silent, into `path`.
 
-    Les frames descendent une par une dans le tube et sont oubliées aussitôt :
-    la séquence n'est jamais matérialisée, donc la mémoire de l'encodeur ne
-    dépend pas de la durée du montage. Pas de séquence de PNG sur le disque non
-    plus — compresser puis décompresser chaque frame coûterait des minutes par
-    montage pour rien.
+    Frames go down the pipe one by one and are dropped at once: memory does not
+    depend on duration. No PNG sequence on disk: compressing then decompressing each
+    frame would cost minutes per edit for nothing.
     """
     args = _command(scene, path, codec, pixel_format)
-    # `-loglevel error` ne dit rien quand tout va bien : le tube d'erreur ne
-    # peut donc pas se remplir pendant qu'on écrit les frames, et on peut le
-    # lire après coup sans risque d'interblocage.
+    # `-loglevel error` is silent when all goes well: the error pipe cannot fill while frames are
+    # written, so it can be read afterwards without deadlock risk.
     with subprocess.Popen(
         args,
         stdin=subprocess.PIPE,
@@ -164,9 +132,8 @@ def _encode_video(
             for image in frames(scene):
                 proc.stdin.write(image.tobytes())
         except BrokenPipeError:
-            # ffmpeg est déjà mort. Ne pas relever ICI : son stderr nomme la
-            # cause réelle, alors que la rupture du tube n'en est que le
-            # symptôme — et c'est la cause qu'on veut dans l'exception.
+            # ffmpeg is already dead. Do not re-raise HERE: its stderr names the real cause, the broken pipe
+            # is only the symptom, and the cause is what the exception should carry.
             pass
         finally:
             with contextlib.suppress(BrokenPipeError):
@@ -178,17 +145,12 @@ def _encode_video(
 
 
 def _commande_mux(video: Chemin, audio: Chemin, path: Chemin) -> list[str]:
-    """Le muxage : la vidéo muette et sa piste audio réunies.
+    """Return the mux command: the silent video and its audio track joined.
 
-    `-c:v copy` ne décode ni ne réencode un seul paquet vidéo : c'est ce qui
-    garantit que les OCTETS encodés de la piste vidéo sont identiques à ceux du
-    rendu muet (§3.13, mesuré). La garantie porte sur le FLUX, pas sur la
-    séquence ré-extraite — la durée du conteneur change avec l'audio, donc une
-    ré-extraction en cadence constante duplique une frame AU DÉBUT (§3.11).
-
-    L'audio est déjà du PCM ; il est encodé en AAC ici, UNE SEULE FOIS, à la
-    fusion. C'est la leçon que Remotion a tirée de ses tranches Lambda
-    (`audioConcatenation: 'encode-at-merge'`) et l'inverse du piège ADTS (§3.1).
+    `-c:v copy` re-encodes nothing, so the video track bytes equal the silent render
+    (measured). The guarantee is on the STREAM: the container duration changes with
+    audio, so constant-rate re-extraction duplicates a frame AT THE START. Audio
+    (PCM) is encoded to AAC here, ONCE, never ADTS.
     """
     return [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -209,25 +171,17 @@ def encode(
     codec: str = "ffv1",
     pixel_format: str = "yuv420p",
 ) -> Path:
-    """Encode toute la scène dans `path`, et rend le chemin.
+    """Encode the whole scene into `path` and return the path.
 
-    `pixel_format` est celui de la SORTIE, et son défaut est `yuv420p`, PAS le
-    format du tube (`PIXEL_FORMAT`, `bgr0`). Les deux sont distincts : le tube
-    est ce qu'on écrit à ffmpeg en entrée, la sortie est ce que le codec grave.
-    `bgr0` convient au tube parce que ffv1 l'accepte nativement ; en sortie il
-    est refusé par libx264, et ffmpeg retombe alors en silence sur `yuv444p`.
-    Qui veut l'égalité au bit en sortie demande `bgr0` explicitement.
+    Args:
+        codec: ffmpeg video codec; default `ffv1` (lossless).
+        pixel_format: OUTPUT format, default `yuv420p`, NOT the pipe format
+            (`PIXEL_FORMAT`, `bgr0`): libx264 refuses `bgr0` and silently falls back to
+            `yuv444p`. Pass `bgr0` explicitly for bit equality on output.
 
-    DEUX CHEMINS, et un seul remuxage :
-
-    1. `scene.audio` vide (ou rendu vide par le filtre des clips inaudibles) :
-       on rend EXACTEMENT la commande d'aujourd'hui, `-an` compris, et AUCUNE
-       passe de muxage. Le fichier que l'encodeur écrit EST le livrable — un
-       remuxage « neutre » serait la faute que B6 a déjà évitée du côté `amix`.
-    2. `scene.audio` non vide : la vidéo muette d'abord, la piste audio ensuite,
-       le muxage en `-c:v copy` enfin. La vidéo est écrite une fois pour toutes,
-       donc un échec audio n'oblige pas à recalculer les frames — qui coûtent
-       douze fois l'audio (§3.13).
+    No audio (empty, or emptied by the inaudible-clip filter): plain command with
+    `-an` and no mux pass. With audio: silent video, then audio track, then `-c:v copy`
+    mux; an audio failure does not recompute frames, which cost 12x the audio.
     """
     plan = _plan_audio(scene)
     if plan.est_vide:
@@ -242,15 +196,10 @@ def _encode_avec_audio(
     pixel_format: str,
     plan: plan_audio.Plan,
 ) -> Path:
-    """Vidéo muette -> piste audio -> muxage `-c:v copy`, par fichiers de travail.
+    """Silent video, audio track, then `-c:v copy` mux, via work files in a temp dir removed on exit.
 
-    Les intermédiaires vivent dans un dossier temporaire du système et sont
-    supprimés en sortie : le disque ne garde que le livrable, et la scène muette
-    n'écrit AUCUN intermédiaire (elle ne passe pas par ici).
-
-    La vidéo de travail a la MÊME extension que le livrable : c'est le conteneur
-    final qui décide quels codecs il accepte, et un `-c:v copy` vers `path` ne
-    peut copier que ce que `path` sait porter.
+    The work video has the SAME extension as the deliverable: `-c:v copy` into `path`
+    can only copy what `path`'s container can carry.
     """
     path = Path(path)
     travail = Path(tempfile.mkdtemp(prefix="spell-audio-"))
@@ -266,18 +215,16 @@ def _encode_avec_audio(
 
 
 def extract_frame(path: Chemin, scene: Scene, index: int) -> bytes:
-    """Les octets `bgr0` de la frame `index`, RÉ-EXTRAITS du conteneur.
+    """Return the `bgr0` bytes of frame `index`, RE-EXTRACTED from the container.
 
-    Relire la vidéo au lieu de croire ce qu'on a écrit est tout l'intérêt du
-    contrôle : c'est le seul chemin qui traverse réellement l'encodeur, le
-    conteneur et le décodeur.
+    Re-reading the video rather than trusting what was written is the point of the
+    check: it is the only path through the encoder, container and decoder.
+    `trim` rather than `select=eq(n,k)`: its parameters separate by `:`, so no comma
+    needs escaping for the filter parser.
 
-    `trim` plutôt que `select=eq(n\\,k)` : ses paramètres se séparent par un
-    `:` et n'ont donc aucune virgule à échapper pour l'analyseur de filtres.
-
-    La taille est vérifiée ici parce qu'un décodage court ne lève pas : ffmpeg
-    rend simplement moins d'octets, et une comparaison sur un tampon tronqué
-    passerait pour une réussite.
+    Raises:
+        EncoderError: byte count differs from `width * height * 4` (a short decode
+            does not raise by itself and a truncated comparison would pass).
     """
     octets = _capture([
         "ffmpeg", "-hide_banner", "-loglevel", "error",
@@ -297,14 +244,11 @@ def extract_frame(path: Chemin, scene: Scene, index: int) -> bytes:
 
 
 def probe(path: Chemin) -> dict:
-    """Ce que le CONTENEUR annonce : frames comptées, cadence, durée, format.
+    """Return what the CONTAINER announces: `frames`, `fps`, `duration` (seconds), `pix_fmt`, `width`, `height`.
 
-    `-count_frames` décode pour compter au lieu de lire l'en-tête : un compte
-    annoncé par les métadonnées ne prouve pas que les frames sont là, et c'est
-    exactement ce qu'un encodage tronqué raconterait.
-
-    La durée vient du conteneur et non du flux : un flux ffv1 en Matroska ne
-    porte pas toujours sa propre durée, alors que le conteneur, lui, la connaît.
+    `-count_frames` decodes to count rather than read the header (a header count
+    does not prove the frames are there). Duration comes from the container: an ffv1
+    stream in Matroska does not always carry its own.
     """
     lu = json.loads(_capture([
         "ffprobe", "-v", "error",

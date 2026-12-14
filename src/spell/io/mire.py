@@ -1,28 +1,19 @@
-"""LA MIRE AUDIO — l'équivalent sonore de « la frame k encode k ».
+"""Audio test pattern: the sound equivalent of "frame k encodes k".
 
-Une frame à 30 i/s vaut EXACTEMENT 1600 échantillons à 48 kHz (48000/30, sans
-reste) : les deux grilles coïncident, donc un repère audio se pose sur une
-frontière de frame sans arrondi. C'est le fondement de tout le reste — si le
-reste du quotient était non nul, un repère ne tomberait plus jamais sur une
-frontière de frame, et l'oracle mesurerait l'arrondi au lieu du montage.
+A frame at 30 fps is EXACTLY 1600 samples at 48 kHz (48000/30, no remainder), so a
+marker sits on a frame boundary without rounding; otherwise the oracle would
+measure rounding, not the edit.
 
-Le repère de la frame `k` est une rafale de 256 échantillons fenêtrée en Hann,
-à la fréquence `F0 + k*PAS`, posée AU DÉBUT de la frame, suivie de silence. Deux
-lectures indépendantes en sortent :
-  - la POSITION de l'attaque -> le décalage du flux, en échantillons ;
-  - la FRÉQUENCE de la rafale -> l'indice de frame, donc toute insertion,
-    suppression ou duplication.
+The marker of frame `k` is a 256-sample Hann-windowed burst at `F0 + k*PAS` at the
+START of the frame, followed by silence. Burst POSITION gives the stream offset in
+samples; burst FREQUENCY gives the frame index (hence any insertion, deletion or
+duplication). The burst is SHORT in silence, not a continuous sine: a tone
+straddling two markers reads the majority frequency and gives about +-500 samples
+of tolerance, measuring everything but the offset.
 
-La rafale est COURTE dans un bloc silencieux, et non une sinusoïde continue sur
-tout le bloc : le silence autour rend la position de l'attaque non ambiguë. Une
-tonalité continue à cheval sur deux repères lit encore la fréquence majoritaire
-et donnerait une tolérance de ±500 échantillons environ — elle mesurerait tout
-sauf ce qu'on veut mesurer, le décalage.
-
-L'écart constant de 33 à 40 échantillons que la lecture rend sur cette mire est
-le franchissement du seuil de détection sur la montée de la fenêtre de Hann. Il
-est CONSTANT par construction, donc on le soustrait ; c'est sa constance qui est
-l'information, pas sa valeur.
+The constant 33 to 40 sample gap read on this pattern is the detection threshold
+crossing on the Hann rise. It is CONSTANT by construction: subtract it; its
+constancy is the information, not its value.
 """
 
 import wave
@@ -30,8 +21,7 @@ import wave
 import numpy as np
 
 SAMPLE_RATE = 48000
-# 48000 // 30 = 1600, reste NUL : le fondement, dérivé au lieu d'être recopié
-# pour qu'un changement de cadence le casse bruyamment plutôt qu'en silence.
+# 48000 // 30 = 1600, remainder ZERO: derived, not copied, so a change of rate breaks it loudly.
 BLOC = SAMPLE_RATE // 30
 RAFALE = 256
 F0 = 2000.0
@@ -39,20 +29,20 @@ PAS = 25.0
 
 
 def fabrique(path, nb_frames, amp=0.7) -> int:
-    """Écrit la mire de `nb_frames` repères dans `path` (wav 16 bits), et rend
-    le nombre d'échantillons écrits.
+    """Write the pattern of `nb_frames` markers to `path` (16-bit stereo wav); return the sample count.
 
-    Les deux canaux sont IDENTIQUES : la mire ne teste pas la stéréo, et une
-    différence entre canaux ferait lire un décalage là où il n'y a qu'un mixage.
-    L'amplitude 0,7 laisse la marge nécessaire pour ne pas écrêter contre la
-    quantification 16 bits, tout en restant très au-dessus du seuil de détection.
+    Args:
+        amp: peak amplitude 0..1; 0.7 leaves headroom against 16-bit clipping and
+            stays far above the detection threshold.
+
+    Both channels are IDENTICAL: the pattern does not test stereo, and differing
+    channels would read as an offset where there is only a mix.
     """
     ech = []
     for k in range(nb_frames):
         f = F0 + k * PAS
-        # Fenêtre de Hann sur la rafale : elle monte doucement depuis zéro, donc
-        # la rafale ne clique pas elle-même — sans quoi l'oracle du raccord
-        # confondrait la mire avec un défaut.
+        # Hann window on the burst: it rises smoothly from zero, so the burst itself does not click
+        # (the splice oracle would mistake it for a defect).
         ech.extend(
             amp * np.sin(2 * np.pi * f * i / SAMPLE_RATE)
             * (0.5 - 0.5 * np.cos(2 * np.pi * i / RAFALE))
@@ -69,11 +59,10 @@ def fabrique(path, nb_frames, amp=0.7) -> int:
 
 
 def charge(path) -> np.ndarray:
-    """Le canal GAUCHE de `path` en float64, échelle des entiers 16 bits.
+    """Return the LEFT channel of `path` as float64, 16-bit integer scale.
 
-    Le canal gauche et non le mixage des deux : un repère décalé d'un seul canal
-    ferait apparaître un demi-décalage dans une somme, alors que la lecture d'un
-    seul canal dit exactement ce qui s'est passé.
+    Left only, not the mix: a marker shifted on one channel would show a half-offset
+    in a sum. Asserts the file is 48 kHz.
     """
     with wave.open(str(path), "rb") as w:
         ch, n, sr = w.getnchannels(), w.getnframes(), w.getframerate()
@@ -84,11 +73,12 @@ def charge(path) -> np.ndarray:
 
 
 def reperes(v, seuil=0.15) -> list[tuple[int, int]]:
-    """Les repères lus : [(position_échantillon, indice_frame)].
+    """Return `[(sample_position, frame_index)]` of the markers read.
 
-    Le regroupement écarte toute détection à moins de `RAFALE` de la précédente :
-    la montée de la fenêtre de Hann peut franchir le seuil plusieurs fois sur des
-    échantillons voisins, et sans ce tri une seule rafale compterait pour deux.
+    Args:
+        seuil: fraction of the peak. Detections within `RAFALE` of the previous one
+            are dropped: the Hann rise can cross the threshold several times on
+            neighbouring samples and one burst would count twice.
     """
     e = np.abs(v)
     au = e > seuil * e.max()
@@ -103,8 +93,7 @@ def reperes(v, seuil=0.15) -> list[tuple[int, int]]:
     for p in gpe:
         seg = v[p : p + RAFALE]
         if len(seg) < RAFALE:
-            # Une rafale tronquée par la fin du fichier n'est pas une rafale : la
-            # lire donnerait une fréquence fausse, donc un indice faux.
+            # A burst truncated by the end of the file is not a burst: reading it gives a wrong frequency.
             break
         sp = np.abs(np.fft.rfft(seg * fen))
         j = int(np.argmax(sp))
@@ -113,9 +102,8 @@ def reperes(v, seuil=0.15) -> list[tuple[int, int]]:
             sp[j],
             sp[j + 1] if j + 1 < len(sp) else 0.0,
         )
-        # Interpolation parabolique : sans elle, la fréquence tombe sur une
-        # case FFT (48 kHz / 256 ≈ 187,5 Hz), soit sept frames d'indice à la
-        # fois — inutilisable pour dire « quel repère ».
+        # Parabolic interpolation: without it the frequency snaps to an FFT bin (48 kHz / 256 = 187.5 Hz),
+        # seven frame indices at once, useless for telling which marker.
         den = a - 2 * b + c
         d = 0.5 * (a - c) / den if den else 0.0
         out.append((p, int(round(((j + d) * SAMPLE_RATE / RAFALE - F0) / PAS))))
@@ -123,17 +111,12 @@ def reperes(v, seuil=0.15) -> list[tuple[int, int]]:
 
 
 def verdict(path) -> dict:
-    """Le bilan chiffré de la mire lue — un dict, pas une phrase.
+    """Return the numeric summary of the pattern read, as a dict.
 
-    Un contrôle doit pouvoir comparer des nombres, pas extraire le deuxième mot
-    d'une chaîne : le prototype rendait une phrase lisible par un humain, ce
-    qu'un test ne peut pas interroger. Les bornes de décalage sont donc des
-    entiers, et les listes de manquants/doublons sont triées.
-
-    Sans aucun repère, tout est rendu à un sentinelle numérique (-1 pour les
-    indices et les décalages) plutôt que `None` : le contrôle doit comparer des
-    entiers d'un type unique, et un `None` y ferait lever une `TypeError` au lieu
-    d'un échec d'assertion lisible.
+    Keys: `nb`, `premier_indice`, `dernier_indice`, `decalage_min`, `decalage_max`
+    (integer samples), `manquants`, `doublons` (sorted lists). With no marker, indices
+    and offsets are -1, not `None`, so a check fails with a readable assertion rather
+    than a `TypeError`.
     """
     r = reperes(charge(path))
     if not r:

@@ -1,14 +1,10 @@
-"""Césure — découpe une suite de runs SHAPÉS en lignes tenant dans une largeur.
+"""Line breaking: split SHAPED runs into lines that fit a width.
 
-Le texte est shapé UNE fois pour tout le paragraphe, puis tranché : le crénage
-et les ligatures restent donc ceux du texte complet, et mesurer une tranche ne
-coûte qu'une lecture de `positions`. Le prix de ce choix est que la coupe n'est
-légale qu'aux frontières de cluster — mais ce sont de toute façon les seuls
-endroits où scinder ne casse pas un dessin.
-
-Tout ce module raisonne en INDEX DE CARACTÈRES du texte du paragraphe : les
-lignes sont des intervalles `(début, fin)` jusqu'à l'ultime étape, qui les
-retranche en runs.
+The paragraph is shaped ONCE then sliced, so kerning and ligatures stay those of
+the full text and measuring a slice is a read of `positions`. Cuts are legal only
+at cluster boundaries, the only places splitting breaks no drawing. Everything
+here reasons in CHARACTER INDICES of the paragraph text: lines are `(start, end)`
+intervals until the last step slices them into runs.
 """
 
 import math
@@ -27,18 +23,16 @@ def _text(runs: list[Run]) -> str:
 
 
 def _spans(runs: list[Run]) -> list[Span]:
-    """L'étendue de chaque run dans le texte du paragraphe."""
+    """Return the extent of each run in the paragraph text."""
     return [(run.source, run.source + len(run.text)) for run in runs]
 
 
 def _x(run: Run, index: int) -> float:
-    """Abscisse du pen au caractère `index` du run, lue dans `clusters`.
+    """Return the pen x at character `index` of the run, read from `clusters`.
 
-    On rend la position du PREMIER glyphe dont le cluster atteint `index` :
-    couper à l'intérieur d'un cluster est impossible, donc tout index tombe sur
-    une frontière et la lecture est exacte. (`positions` inclut `x_offset`, qui
-    est nul sur un début de cluster — un `x_offset` ne décale que des marques,
-    et une marque n'ouvre jamais un cluster.)
+    Takes the FIRST glyph whose cluster reaches `index`: cutting inside a cluster is
+    impossible, so any index lands on a boundary and the read is exact (`positions`
+    includes `x_offset`, zero at a cluster start since only marks are offset).
     """
     if index >= len(run.text):
         return run.width
@@ -49,18 +43,14 @@ def _x(run: Run, index: int) -> float:
 
 
 def _overlap(span: Span, run_span: Span) -> Span:
-    """L'intersection de `span` et du run, ramenée en index LOCAUX au run."""
+    """Return the intersection of `span` and the run, as indices LOCAL to the run."""
     start, end = span
     left, right = run_span
     return max(start, left) - left, min(end, right) - left
 
 
 def _width(runs: list[Run], span: Span) -> float:
-    """Largeur en pixels de l'intervalle de caractères `span`.
-
-    Les runs sont adjacents et chacun porte ses propres avances : la largeur
-    d'une tranche est donc la somme des tranches par run.
-    """
+    """Return the pixel width of the character interval `span` (sum of per-run slices)."""
     total = 0.0
     for run, run_span in zip(runs, _spans(runs)):
         a, b = _overlap(span, run_span)
@@ -70,7 +60,7 @@ def _width(runs: list[Run], span: Span) -> float:
 
 
 def _rstrip(text: str, span: Span) -> Span:
-    """`span` privé de ses blancs de fin — ils ne comptent pas dans la mesure."""
+    """Return `span` minus trailing whitespace, which does not count in measurement."""
     start, end = span
     while end > start and text[end - 1].isspace():
         end -= 1
@@ -78,16 +68,13 @@ def _rstrip(text: str, span: Span) -> Span:
 
 
 def _units(text: str) -> list[Span]:
-    """Les unités insécables du texte, en index de caractères.
+    """Return the unbreakable units of the text, as character indices.
 
-    Segmentation latine : on coupe aux blancs sécables (jamais sur une NBSP)
-    et après un tiret ou un slash. Les écritures sans séparateurs (CJK) et
-    celles qui demandent un shaping contextuel (arabe) réclameraient un vrai
-    moteur de layout — c'est pour les accueillir que le mode de césure est un
-    `Literal` et non un booléen.
-
-    Les `\\n` ressortent comme des unités à part : la césure DURE est traitée
-    par l'appelant, qui ferme la ligne quoi qu'il arrive.
+    Latin segmentation: cut at breakable whitespace (never a NBSP) and after a hyphen
+    or slash. Scripts without separators (CJK) or needing contextual shaping (Arabic)
+    would require a real layout engine; that is why the break mode is a `Literal`,
+    not a bool. Newlines come out as units of their own: the HARD break is handled by
+    the caller, which closes the line regardless.
     """
     units: list[Span] = []
     at = 0
@@ -96,17 +83,17 @@ def _units(text: str) -> list[Span]:
             for unit in SPLITABLE_SEP.split(chunk):
                 units.append((at, at + len(unit)))
                 at += len(unit)
-        units.append((at, at + 1))  # le '\n' lui-même
+        units.append((at, at + 1))  # the newline itself
         at += 1
-    return units[:-1]  # le dernier paragraphe n'est suivi d'aucun '\n'
+    return units[:-1]  # the last paragraph is not followed by a newline
 
 
 def _breakpoints(runs: list[Run], span: Span) -> list[int]:
-    """Les index où scinder `span` est légal : les frontières de cluster.
+    """Return the indices where splitting `span` is legal: cluster boundaries.
 
-    HarfBuzz ne garantit aucune correspondance 1-pour-1 : `fi` ligaturé est un
-    glyphe pour deux caractères, `👨‍👩‍👧` un glyphe pour huit. Les débuts de
-    cluster sont donc les seuls points de coupe qui ne coupent pas un dessin.
+    HarfBuzz guarantees no 1-to-1 mapping (a `fi` ligature is one glyph for two
+    characters, a family emoji one for eight), so cluster starts are the only cuts
+    that do not cut a drawing.
     """
     start, end = span
     points = {start, end}
@@ -116,12 +103,12 @@ def _breakpoints(runs: list[Run], span: Span) -> list[int]:
 
 
 def _break_word(runs: list[Run], span: Span, max_width: float) -> list[Span]:
-    """Scinde un mot trop long, au cluster — le dernier recours de `break-word`."""
+    """Split a too-long word at the cluster: the last resort of `break-word`."""
     lines: list[Span] = []
     start = cut = span[0]
     for point in _breakpoints(runs, span)[1:]:
-        # `cut == start` : la ligne est encore vide, on garde au moins un
-        # cluster, sinon un cluster plus large que la boîte boucle sans fin.
+        # `cut == start`: the line is still empty, keep at least one cluster, or a cluster wider than the box
+        # loops forever.
         if cut == start or _width(runs, (start, point)) <= max_width:
             cut = point
             continue
@@ -136,15 +123,14 @@ def _wrap_greedy(
     max_width: float,
     word_break: WordBreak = "break_word",
 ) -> list[Span]:
-    """Découpe en lignes tenant dans ``max_width``, gloutonnement."""
+    """Return lines fitting `max_width` (pixels), greedily."""
     text = _text(runs)
     lines: list[Span] = []
     start = end = 0
 
     for unit in _units(text):
         if text[unit[0]:unit[1]] == "\n":
-            # Césure DURE : chaque paragraphe se remplit pour son compte, donc
-            # la ligne se ferme ici quoi qu'il reste de place.
+            # HARD break: each paragraph fills on its own, so the line closes here however much room is left.
             lines.append(_rstrip(text, (start, end)))
             start = end = unit[1]
             continue
@@ -157,17 +143,16 @@ def _wrap_greedy(
             lines.append(_rstrip(text, (start, end)))
 
         if text[unit[0]:unit[1]].isspace():
-            start = end = unit[1]  # le blanc de césure est mangé, comme en CSS
+            start = end = unit[1]  # the breaking blank is eaten, as in CSS
             continue
 
-        # Le mot est seul sur sa ligne et déborde encore. Les morceaux pleins
-        # deviennent des lignes, le reliquat reste ouvert pour que les mots
-        # suivants s'y accrochent (comportement CSS).
+        # The word is alone on its line and still overflows. Full pieces become lines, the remainder stays open
+        # so following words attach to it (CSS behaviour).
         if word_break == "break_word":
             *filled, last = _break_word(runs, unit, max_width)
             lines += filled
             start, end = last
-        else:  # normal — un mot ne se coupe jamais, il déborde entier
+        else:  # normal: a word is never split, it overflows whole
             start, end = unit
 
     lines.append(_rstrip(text, (start, end)))
@@ -179,25 +164,22 @@ def _wrap_balanced(
     max_width: float,
     word_break: WordBreak = "break_word",
 ) -> list[Span]:
-    """Répartit les lignes aussi également que possible, comme `text-wrap: balance`.
+    """Return lines spread as evenly as possible, like CSS `text-wrap: balance`.
 
-    Chrome ne calcule pas les césures : il cherche par dichotomie la plus
-    PETITE largeur qui ne force pas de ligne supplémentaire, puis wrappe
-    gloutonnement à cette largeur — ce qui redistribue les mots et supprime le
-    mot orphelin. Au-delà de six lignes il abandonne (coût), et rend du glouton
-    pur : on reproduit, sinon la preview et le rendu divergeraient.
+    Chrome does not compute breaks: it bisects the SMALLEST width forcing no extra
+    line, then wraps greedily at it, redistributing words and removing the orphan.
+    Beyond six lines it gives up (cost) and returns plain greedy; reproduced, or the
+    preview and render would diverge.
     """
     lines = _wrap_greedy(runs, max_width, word_break)
     n = len(lines)
     lo, hi = 0, max_width
-    # Une largeur infinie (`box_mode='point'`) n'a pas de dichotomie à faire :
-    # il n'y a de toute façon qu'une ligne par paragraphe.
+    # An infinite width (`box_mode='point'`) needs no bisection: there is one line per paragraph anyway.
     if n <= 1 or n > 6 or math.isinf(max_width):
         return lines
     while hi - lo > 1:
         mid = (lo + hi) / 2
-        # `hi` reste toujours une largeur qui TIENT en n lignes, `lo` jamais :
-        # c'est l'invariant qui fait qu'on renvoie `hi` à la fin.
+        # `hi` is always a width that FITS in n lines, `lo` never: the invariant that makes returning `hi` right.
         if len(_wrap_greedy(runs, mid, word_break)) <= n:
             hi = mid
         else:
@@ -206,7 +188,7 @@ def _wrap_balanced(
 
 
 def _slice_run(run: Run, a: int, b: int) -> Run:
-    """Le sous-run des caractères `[a, b)` — glyphes retenus par leur cluster."""
+    """Return the sub-run of characters `[a, b)`, glyphs kept by cluster."""
     keep = [k for k, c in enumerate(run.clusters) if a <= c < b]
     x0 = _x(run, a)
     return Run(
@@ -222,7 +204,7 @@ def _slice_run(run: Run, a: int, b: int) -> Run:
 
 
 def _slice(runs: list[Run], span: Span) -> list[Run]:
-    """Les runs d'une ligne : chaque run d'origine réduit à sa part de `span`."""
+    """Return a line's runs: each original run reduced to its share of `span`."""
     out = []
     for run, run_span in zip(runs, _spans(runs)):
         a, b = _overlap(span, run_span)
@@ -236,5 +218,5 @@ def wrap(
     max_width: float,
     word_break: WordBreak = "break_word",
 ) -> list[list[Run]]:
-    """Les lignes d'un paragraphe shapé, chacune sous forme de runs."""
+    """Return the lines of a shaped paragraph, each as a list of runs; `max_width` in pixels, `math.inf` for none."""
     return [_slice(runs, span) for span in _wrap_balanced(runs, max_width, word_break)]

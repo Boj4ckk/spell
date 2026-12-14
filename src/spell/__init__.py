@@ -1,7 +1,6 @@
-"""spell — bibliothèque de montage vidéo extraite du compositeur de HiLite.
+"""spell: declarative video compositing.
 
-Façade publique : le modèle de scène, le sucre de `build/`, le rendu d'une frame,
-l'encodage.
+Public facade: the scene model, the `build` helpers, single-frame rendering and encoding.
 """
 
 from importlib.metadata import PackageNotFoundError, version
@@ -49,14 +48,13 @@ from .scene import (
     Word,
 )
 
-# Source unique : les métadonnées du paquet installé (`pyproject.toml`). Hors
-# installation (sources lues sans `pip install`), l'import ne doit pas planter.
+# Single source of truth: installed package metadata. Importing from a bare source tree must not fail.
 try:
     __version__ = version("spell")
 except PackageNotFoundError:
     __version__ = "0+unknown"
 
-__all__ = [  # noqa: RUF022  (modèle de scène, puis rendu, puis encodage)
+__all__ = [  # noqa: RUF022  (scene model, then render, then encode)
     "Animation", "AudioClip", "Background", "Caret", "ColorKey", "Glow",
     "GradientFill", "GroupContent", "ImageContent", "Keyframe", "Layer",
     "RangeSelector", "Raster", "Scene", "Shadow", "SolidContent", "SolidFill",

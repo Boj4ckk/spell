@@ -1,4 +1,4 @@
-"""`clip` : une source vidéo (ou une zone d'elle) posée dans une boîte."""
+"""`clip`: a video source (or a zone of it) placed in a box."""
 
 from spell.scene import Animation, Layer, SourceZone, VideoContent
 
@@ -16,17 +16,18 @@ def clip(
     effect: Animation | None = None,
     id: str = "video",
 ) -> Layer:
-    """Un calque `video` montrant `path`.
+    """Return a `video` layer showing `path`, optionally a zone of it.
 
-    `at` = (x, y, largeur, hauteur) de la boîte sur la SCÈNE, chacun en
-    POURCENTAGE de la scène. `zone` = (x, y, largeur, hauteur) de la région de la
-    SOURCE regardée, chacun en POURCENTAGE de l'image source (et non de la scène :
-    c'est l'autre repère) ; `None` lit la source entière. `start`, `end` :
-    secondes de scène. `source_start` : secondes de la SOURCE lues à l'instant
-    `start` (le calque montre `source_start + (t - start)`). `fit` : `'cover'`
-    (défaut du cœur pour une vidéo), `'contain'` ou `'stretch'`. `effect` : une
-    `Animation` déjà cuite, posée telle quelle. Pas d'audio : il vit dans
-    `Scene.audio`.
+    Args:
+        at: (x, y, width, height) of the box, percent of the SCENE.
+        zone: (x, y, width, height) of the source region, percent of the SOURCE frame
+            (not the scene); None reads the whole source.
+        start, end: scene seconds.
+        source_start: SOURCE seconds read at `start`; layer shows `source_start + (t - start)`.
+        fit: 'cover' | 'contain' | 'stretch'.
+        effect: pre-baked `Animation`, used as is.
+
+    No audio: it lives in `Scene.audio`.
     """
     x, y, w, h = at
     if zone is not None and not isinstance(zone, SourceZone):

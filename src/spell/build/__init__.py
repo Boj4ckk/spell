@@ -1,8 +1,7 @@
-"""Le sucre : monter une scène en quelques lignes.
+"""Helpers that assemble scenes in a few lines.
 
-Règle qui gouverne ce paquet : un helper rend un objet de `spell.scene` que
-l'utilisateur aurait pu monter à la main, et n'a aucune capacité que le cœur n'a
-pas. Il ne connaît ni le rendu ni l'encodage — il fabrique des objets.
+A helper returns an object a user could have built by hand from `spell.scene`;
+it has no capability the core lacks and knows nothing of rendering or encoding.
 """
 
 from .clip import clip

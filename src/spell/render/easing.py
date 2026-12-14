@@ -1,31 +1,21 @@
-"""La résolution d'une courbe d'assouplissement — de la fraction de TEMPS à la
-fraction de PARCOURS.
+"""Easing resolution: from the fraction of TIME to the fraction of PROGRESS.
 
-CSS, Lottie et After Effects décrivent tous une accélération par la même Bézier
-cubique : deux points de contrôle `(x1, y1)` et `(x2, y2)`, les extrémités étant
-fixées à `(0, 0)` et `(1, 1)`. C'est le `cubic-bezier(x1, y1, x2, y2)` de CSS,
-dont les mots-clés `ease`, `ease-in`, `ease-out` et `ease-in-out` ne sont que des
-raccourcis — relevés sur MDN, ils valent `(0.25, 0.1, 0.25, 1)`, `(0.42, 0, 1, 1)`,
-`(0, 0, 0.58, 1)` et `(0.42, 0, 0.58, 1)`.
+CSS, Lottie and After Effects share one cubic Bezier, ends fixed at `(0, 0)` and
+`(1, 1)`: CSS `cubic-bezier(x1, y1, x2, y2)`, whose keywords are `ease`
+(0.25, 0.1, 0.25, 1), `ease-in` (0.42, 0, 1, 1), `ease-out` (0, 0, 0.58, 1),
+`ease-in-out` (0.42, 0, 0.58, 1).
 
-Le point délicat est que la courbe est PARAMÉTRIQUE : elle rend `(x(s), y(s))`
-pour un paramètre `s`, alors que ce qu'on a est `x` — la fraction de temps
-écoulée — et ce qu'on veut est `y`. Il faut donc RÉSOUDRE `x(s) = x` pour `s`,
-puis évaluer `y(s)`. Évaluer `y(x)` en passant directement la fraction de temps
-comme paramètre rend une courbe plausible mais fausse, sauf justement là où les
-deux coïncident. C'est le piège central de ce module, et le seul module qui le
-connaît : `animation.py` interpole, il ne résout pas de Bézier.
-
-    cd backend && PYTHONPATH=src uv run python -m spell.render.checks
+The curve is PARAMETRIC: `(x(s), y(s))`, while we have `x` (time fraction) and want
+`y`. SOLVE `x(s) = x` for `s`, then evaluate `y(s)`; using the time fraction as the
+parameter gives a plausible but wrong curve, except where the two coincide.
 """
 
 import math
 
 from spell.scene.anim import Easing
 
-# Les mots-clés de CSS sont des Béziers, pas des cas à part : cette table les
-# ramène à leurs quatre nombres, et c'est le SEUL endroit du dépôt qui connaît
-# leurs noms. En exposer un nouveau n'ajoute aucun mécanisme, juste une ligne.
+# CSS keywords are Beziers, not special cases: this table reduces them to their four numbers and is
+# the ONLY place that knows their names.
 _NAMED: dict[str, tuple[float, float, float, float]] = {
     'linear': (0.0, 0.0, 1.0, 1.0),
     'ease': (0.25, 0.1, 0.25, 1.0),
@@ -34,34 +24,29 @@ _NAMED: dict[str, tuple[float, float, float, float]] = {
     'ease-in-out': (0.42, 0.0, 0.58, 1.0),
 }
 
-# La tolérance porte sur le RÉSIDU `x(s) − x`, pas sur la valeur de `y` : c'est
-# `x` qu'on inverse, et une fois `s` juste à 1e-9, `y(s)` l'est au même ordre.
-# Une tolérance plus lâche (1e-2) ferait tomber les égalités exactes que la
-# Bézier impose — c'est précisément l'un des défauts injectés pour l'éprouver.
+# The tolerance bears on the RESIDUAL `x(s) - x`, not on `y`: `x` is what is inverted, and once `s` is
+# right to 1e-9, `y(s)` is too. A looser tolerance (1e-2) breaks the exact equalities the Bezier
+# imposes (verified by an injected defect).
 _TOLERANCE = 1e-9
-# Newton converge en trois ou quatre pas là où la dérivée ne s'annule pas ; le
-# repli dichotomique, lui, divise l'intervalle par deux à chaque tour. 40 tours
-# garantissent 2⁻⁴⁰ ≈ 1e-12 même quand TOUS les pas retombent sur la dichotomie
-# — le cas des bords où la dérivée s'effondre, comme `ease-out` en `s = 0`.
+# Newton converges in 3-4 steps where the derivative does not vanish; bisection halves the interval
+# each turn, so 40 turns guarantee 2^-40 ~ 1e-12 even if EVERY step falls back to bisection (edges
+# where the derivative collapses, like `ease-out` at `s = 0`).
 _MAX_PAS = 40
-# En deçà, la dérivée est traitée comme nulle : diviser par elle ferait diverger
-# Newton au lieu de le faire reculer, et c'est exactement le bord des courbes
-# dont `x1 = 0` ou `x2 = 1`.
+# Below this the derivative counts as zero: dividing by it would make Newton diverge instead of
+# fall back (edge of curves with `x1 = 0` or `x2 = 1`).
 _DERIVEE_MIN = 1e-12
 
 
 def _cubique(p1: float, p2: float, s: float) -> float:
-    """La cubique de Bézier à extrémités 0 et 1 : `3(1-s)²s·p1 + 3(1-s)s²·p2 + s³`.
+    """Return the Bezier cubic with ends 0 and 1: `3(1-s)^2 s p1 + 3(1-s) s^2 p2 + s^3`.
 
-    Une seule formule pour `x` et pour `y` : elles ne diffèrent que par leurs
-    points de contrôle, donc par `(p1, p2)`. La factoriser empêche les deux
-    évaluations de diverger à la première retouche.
+    One formula for `x` and `y` (they differ only by `(p1, p2)`) so the two cannot diverge.
     """
     return 3.0 * (1.0 - s) ** 2 * s * p1 + 3.0 * (1.0 - s) * s**2 * p2 + s**3
 
 
 def _derivee(p1: float, p2: float, s: float) -> float:
-    """La dérivée en `s` : `3(1-s)²·p1 + 6(1-s)s·(p2-p1) + 3s²·(1-p2)`."""
+    """Return the derivative at `s`: `3(1-s)^2 p1 + 6(1-s)s (p2-p1) + 3s^2 (1-p2)`."""
     return (
         3.0 * (1.0 - s) ** 2 * p1
         + 6.0 * (1.0 - s) * s * (p2 - p1)
@@ -70,15 +55,12 @@ def _derivee(p1: float, p2: float, s: float) -> float:
 
 
 def _parametre(x: float, x1: float, x2: float) -> float:
-    """Le `s` tel que `x(s) = x`, par Newton-Raphson avec repli dichotomique.
+    """Return `s` such that `x(s) = x`: Newton-Raphson with a bisection fallback.
 
-    Newton-Raphson parce que `x(s)` est lisse et monotone (voir `_control_points`)
-    et qu'il y converge en quelques pas quadratiques. Mais sa dérivée s'annule aux
-    bords dès que `x1 = 0` ou `x2 = 1` — `ease-out`, par exemple — et le pas
-    partirait alors à l'infini. On garde donc un BRACKET `[bas, haut]` que Newton
-    resserre, et dès qu'un pas en sort (ou que la dérivée s'effondre) on retombe
-    sur la dichotomie, qui converge toujours. C'est l'algorithme des navigateurs
-    (WebKit `UnitBezier`), pas une approximation.
+    The derivative vanishes at the edges when `x1 = 0` or `x2 = 1` (e.g. `ease-out`)
+    and the step would shoot off. A BRACKET `[bas, haut]` is therefore kept; when a
+    step leaves it (or the derivative collapses) bisection takes over, which always
+    converges. Same algorithm as browsers (WebKit `UnitBezier`).
     """
     bas, haut = 0.0, 1.0
     s = x
@@ -97,22 +79,14 @@ def _parametre(x: float, x1: float, x2: float) -> float:
 
 
 def _control_points(easing: Easing) -> tuple[float, float, float, float]:
-    """Les quatre nombres d'une courbe, noms résolus, bornes de `x` vérifiées.
+    """Return the four numbers of a curve, names resolved, `x` bounds checked.
 
-    Un Bézier explicite est un quadruplet `(x1, y1, x2, y2)`, dans l'ordre de
-    `cubic-bezier()` — la même position que CSS, pour qu'un monteur recopie sans
-    réordonner. `x1` et `x2` DOIVENT rester dans `[0, 1]` : hors de là, `x(s)`
-    cesse d'être monotone, plusieurs `s` rendent le même `x`, et la courbe n'est
-    plus une fonction du temps. CSS invalide alors la déclaration ; on lève donc
-    ici plutôt que de borner en silence, sinon une faute de frappe donnerait une
-    courbe qui « marche » sans être celle qu'on croit. `y`, lui, reste libre :
-    c'est lui qui produit le dépassement des effets « back ».
+    Explicit Beziers are `(x1, y1, x2, y2)`; `y` is free ("back" overshoot).
 
-    La monotonie de `x` pour `x1, x2 ∈ [0, 1]` se prouve en une ligne : sa
-    dérivée `3·f(s)` est affine en `x1` et en `x2`, donc son minimum sur le carré
-    `[0,1]²` est atteint à un coin, où `f` vaut un carré (`s²`, `(1-2s)²`,
-    `2s(1-s)` ou `(1-s)²`) — toujours ≥ 0. Donc `x` ne recule jamais et la
-    résolution rend un `s` unique.
+    Raises:
+        ValueError: unknown name, or `x1`/`x2` outside [0, 1] (`x(s)` would stop being
+            monotone; raised rather than clamped so a typo cannot silently give
+            another curve).
     """
     points = easing if isinstance(easing, tuple) else _NAMED.get(easing)
     if points is None:
@@ -123,13 +97,13 @@ def _control_points(easing: Easing) -> tuple[float, float, float, float]:
 
 
 def ease(easing: Easing, x: float) -> float:
-    """La fraction de PARCOURS à la fraction de TEMPS `x`, sous la courbe `easing`.
+    """Return the progress fraction at time fraction `x` in [0, 1] under curve `easing`.
 
-    `x` est la position relative dans le segment, dans `[0, 1]`. Les extrémités
-    sont rendues EXACTEMENT (`0` et `1`) sans passer par le solveur : c'est la
-    seule façon de garantir `y(0) = 0` et `y(1) = 1` au bit près, ce que la
-    convergence approchée ne donnerait que dans la tolérance. `hold` n'arrive
-    jamais ici : un palier n'est pas une courbe, et c'est l'appelant qui le rend.
+    Ends are returned EXACTLY (`0`, `1`) without the solver: `y(0) = 0` and
+    `y(1) = 1` bit for bit. `hold` never gets here: the caller handles it.
+
+    Raises:
+        ValueError: see `_control_points`.
     """
     x1, y1, x2, y2 = _control_points(easing)
     if x <= 0.0:
@@ -140,12 +114,10 @@ def ease(easing: Easing, x: float) -> float:
 
 
 def _racines(a: float, b: float, c: float) -> list[float]:
-    """Les racines RÉELLES de ``a s² + b s + c``, liste vide s'il n'y en a pas.
+    """Return the REAL roots of `a s^2 + b s + c`, empty if none.
 
-    Le cas dégénéré ``a = 0`` (dérivée linéaire) est traité à part : diviser par
-    zéro est le seul piège de la formule, et les courbes de CSS l'atteignent
-    (`linear` et `ease-in` ont une dérivée du second degré, mais un futur appel
-    avec des points alignés ne doit pas lever).
+    `a = 0` (linear derivative) is handled apart: division by zero is the formula's
+    only trap, and aligned control points must not raise.
     """
     if abs(a) < 1e-12:
         return [] if abs(b) < 1e-12 else [-c / b]
@@ -157,23 +129,18 @@ def _racines(a: float, b: float, c: float) -> list[float]:
 
 
 def ease_range(easing: Easing) -> tuple[float, float]:
-    """Le minimum et le maximum RÉELS de la courbe sur ``[0, 1]``.
+    """Return the true (min, max) of the curve on [0, 1].
 
-    Une courbe dont ``y1`` ou ``y2`` sort de ``[0, 1]`` — un Bézier « back » —
-    DÉPASSE sa keyframe d'arrivée : c'est ce franchissement qui fait vivre un
-    « pop » ou un « bounce ». Une borne prise sur les seules valeurs des
-    keyframes le manquerait donc, et rognerait précisément l'effet qu'on veut
-    garder. On rend l'excursion de la courbe elle-même : les extrémités ``0`` et
-    ``1`` sont exactes, et les extremums viennent des racines de la dérivée de
-    la cubique — un calcul fermé, pas un échantillonnage qui laisserait passer
-    le pic entre deux pas.
+    A "back" Bezier (`y1` or `y2` outside [0, 1]) OVERSHOOTS its arrival keyframe,
+    which is what makes a "pop" or "bounce"; a bound taken from keyframe values
+    alone would clip it. Ends are exact and extrema come from the roots of the
+    derivative: closed form, not sampling that could miss the peak between steps.
 
-    ``hold`` n'arrive jamais ici : un palier n'est pas une courbe, et c'est
-    l'appelant qui le rend (voir `_track_range` dans le rastériseur).
+    Raises:
+        ValueError: see `_control_points`. `hold` never gets here.
     """
     _, y1, _, y2 = _control_points(easing)
-    # y'(s)/3 = A s² + B s + C : les coefficients de la cubique de contrôle
-    # `y1`, `y2`, développés une fois pour toutes (voir `_cubique`).
+    # y'(s)/3 = A s^2 + B s + C: coefficients of the control cubic `y1`, `y2`, expanded once (see `_cubique`).
     a = 1.0 + 3.0 * (y1 - y2)
     b = 2.0 * (y2 - 2.0 * y1)
     c = y1

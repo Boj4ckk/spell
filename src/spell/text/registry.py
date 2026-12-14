@@ -1,23 +1,15 @@
-"""Registre des polices : identifiant -> fichier TTF, résolu dans un dossier EXPLICITE.
+"""Font registry: id -> TTF file, resolved in an EXPLICIT directory.
 
-Repris du `FontRegistry` de HiLite, avec UN changement de conception : l'original
-se terminait par un singleton `FONT_REGISTRY = FontRegistry(<chemin relatif à
-l'arbre HiLite>)`. Une bibliothèque ne peut pas deviner où vivent les polices de
-son appelant, et `spell` n'en embarque aucune (les TTF de HiLite sont sous OFL,
-mais l'alias de marque ne doit pas entrer ici). Le dossier est donc fourni :
+A library cannot guess where its caller's fonts live and `spell` ships none, so
+the directory is supplied:
 
-  - par la variable d'environnement `SPELL_FONTS_DIR`, lue À CHAQUE résolution
-    (pas à l'import : l'appelant peut l'exporter après avoir importé `spell`) ;
-  - ou par `set_fonts_dir(path)`, qui l'emporte sur l'environnement.
+  - by the `SPELL_FONTS_DIR` environment variable, read on EVERY resolution (not
+    at import: the caller may export it after importing `spell`);
+  - or by `set_fonts_dir(path)`, which overrides the environment.
 
-Disposition attendue du dossier : `json/fonts.json` (`{id: {"filename": ...}}`)
-et `ttf/<filename>`. Sans dossier configuré, ou pour un identifiant inconnu,
-`get_font_path` rend `None` et ne lève JAMAIS — le comportement historique pour
-une police inconnue.
-
-Le `load_font` de HiLite (qui rendait une police d'une bibliothèque d'images tierce) n'est pas repris : le
-cœur ne dépend d'aucune bibliothèque d'images, et le moteur de texte n'a jamais utilisé que
-`get_font_path`.
+Expected layout: `json/fonts.json` (`{id: {"filename": ...}}`) and `ttf/<filename>`.
+With no directory configured, or an unknown id, `get_font_path` returns `None`
+and NEVER raises.
 """
 
 from __future__ import annotations
@@ -34,11 +26,15 @@ ENV_FONTS_DIR = "SPELL_FONTS_DIR"
 
 class FontRegistry:
     def __init__(self, fonts_dir: Path) -> None:
-        """Charge `fonts_dir/json/fonts.json`. Lève si le fichier est absent."""
+        """Load `fonts_dir/json/fonts.json`.
+
+        Raises:
+            OSError, ValueError: the file is absent or invalid.
+        """
         fonts_dir = Path(fonts_dir)
         self._ttf_dir = fonts_dir / "ttf"
         raw: dict = json.loads((fonts_dir / "json" / "fonts.json").read_text())
-        # Seul `filename` est lu : le reste d'une entrée n'a pas d'effet ici.
+        # Only `filename` is read; the rest of an entry has no effect here.
         self._entries: dict[str, str] = {k: v["filename"] for k, v in raw.items()}
 
     def _resolve_path(self, font_id: str) -> Path | None:
@@ -53,26 +49,26 @@ class FontRegistry:
         return path
 
     def get_font_path(self, font_id: str) -> str | None:
-        """Chemin absolu du TTF de `font_id`, ou `None` s'il est introuvable."""
+        """Return the absolute TTF path of `font_id`, or `None` if not found."""
         path = self._resolve_path(font_id)
         return str(path) if path else None
 
 
-# Dossier fixé par code (prioritaire) et registre déjà construit pour un dossier.
+# Directory set by code (takes priority) and the registry already built for a directory.
 _dir_override: Path | None = None
 _cache: tuple[Path, FontRegistry] | None = None
 
 
 def set_fonts_dir(path: str | os.PathLike | None) -> None:
-    """Fixe le dossier des polices par code ; `None` revient à l'environnement.
+    """Set the fonts directory from code; `None` reverts to the environment.
 
-    Vide aussi les caches du moteur de texte indexés par identifiant de police :
-    sans cela, un même `font_id` garderait le fichier de l'ancien dossier.
+    Also clears the text engine caches keyed by font id, or the same `font_id` would
+    keep the old directory's file.
     """
     global _dir_override, _cache
     _dir_override = Path(path) if path is not None else None
     _cache = None
-    from spell.text import fonts  # import tardif : fonts importe ce module
+    from spell.text import fonts  # late import: fonts imports this module
 
     fonts.font_for.cache_clear()
 
@@ -85,7 +81,7 @@ def _fonts_dir() -> Path | None:
 
 
 def get_font_path(font_id: str) -> str | None:
-    """Chemin du TTF de `font_id`, ou `None` (aucun dossier, id ou fichier inconnu)."""
+    """Return the TTF path of `font_id`, or `None` (no directory, unknown id or missing file; logs a warning)."""
     global _cache
     d = _fonts_dir()
     if d is None:

@@ -6,10 +6,8 @@ import uharfbuzz as hb
 
 from spell.text.registry import get_font_path
 
-# Polices de repli (emoji, glyphes absents de la police de base). HiLite codait
-# ici un chemin relatif à son arbre ; `spell` n'embarque rien et ne devine rien :
-# la liste vient de `SPELL_FALLBACK_FONTS` (chemins séparés par `os.pathsep`),
-# vide par défaut — sans repli, un glyphe absent reste celui de la police de base.
+# Fallback fonts (emoji, glyphs missing from the base font), from `SPELL_FALLBACK_FONTS`
+# (paths separated by `os.pathsep`). Empty by default: a missing glyph then stays the base font's.
 FALLBACK_PATHS = [p for p in os.environ.get("SPELL_FALLBACK_FONTS", "").split(os.pathsep) if p]
 
 
@@ -34,21 +32,19 @@ def _build_font(tf:skia.Typeface, size:float) -> skia.Font:
     )
 
 
-    font.setSubpixel(True)                       # positions et largeurs fractionnaires
-    font.setHinting(skia.FontHinting.kNone)      # ne pas deformer les contours sur la grille
+    font.setSubpixel(True)  # fractional positions and widths
+    font.setHinting(skia.FontHinting.kNone)  # do not distort outlines to the pixel grid
     font.setLinearMetrics(True)
     return font
 
 
 class Font:
-    """Le MÊME fichier de police vu par les deux moteurs, à une taille donnée.
+    """The SAME font file seen by both engines, at one size.
 
-    Aucune des deux vues ne couvre l'autre : HarfBuzz sait quels glyphes et où
-    (il lit `GSUB`/`GPOS`) mais ne dessine rien ; Skia dessine et donne les
-    métriques, mais ignore ces deux tables. Un seul objet, donc, avec une seule
-    clé de cache `(chemin, taille)` : deux caches indexés pareil finiraient par
-    se désaligner, et le bug serait invisible — du texte s'affiche, juste avec
-    les mauvais glyphes.
+    HarfBuzz knows which glyphs and where (it reads `GSUB`/`GPOS`) but draws nothing;
+    Skia draws and gives metrics but ignores those tables. One object with one cache
+    key `(path, size)`: two caches keyed alike would drift apart invisibly (text
+    shows, with the wrong glyphs).
     """
 
     def __init__(self, path: str, size: float) -> None:
@@ -61,9 +57,8 @@ class Font:
 
     @cached_property
     def hb(self) -> hb.Font:
-        # On ne touche pas à `scale` : les avances sortent donc en unités de
-        # police, et la conversion `× size / upem` reste en flottant — l'échelle
-        # en virgule fixe de HarfBuzz, elle, arrondirait.
+        # `scale` is left alone: advances come out in font units and the `x size / upem` conversion stays in
+        # float; HarfBuzz's fixed-point scale would round.
         return hb.Font(_hb_face(self.path))
 
     @property

@@ -1,8 +1,4 @@
-"""`title` : un titre stylé en un appel — le calque `title` et son contenu.
-
-Le helper ne fait que REMPLIR les champs du cœur : tout ce qu'il rend se monte
-à la main avec `Layer`, `TitleContent`, `Style`, `Stroke`, `Glow`, `Background`.
-"""
+"""`title`: a styled title in one call, as a `title` layer with its content."""
 
 from spell.contracts.title_anim import TITLE_ANIM, TitleAnimationSpec, frame_state
 from spell.scene import (
@@ -23,14 +19,17 @@ from ._grille import grille
 
 ANIMATIONS = ("bounce", "fade", "slide", "typewriter")
 
-# Ce que chaque propriété fait quand deux animations visent la même : les
-# échelles et l'opacité se MULTIPLIENT, les déplacements s'ADDITIONNENT — la
-# composition de `frame_state` (aperçu de l'éditeur et rendu l'appliquent ainsi).
+# How each property combines when two animations target it: scales and opacity MULTIPLY,
+# displacements ADD (the composition `frame_state` applies).
 _MULTIPLICATIF = ("scale_x", "scale_y", "opacity")
 
 
 def _fusion(a: Animation | None, b: Animation | None) -> Animation | None:
-    """Compose deux `Animation` cuites sur la même grille ; lève si elles divergent."""
+    """Compose two baked `Animation`s on the same grid.
+
+    Raises:
+        ValueError: both animate a property at different instants.
+    """
     if a is None or b is None:
         return a or b
     pistes = {p: list(k) for p, k in a.tracks.items()}
@@ -54,11 +53,13 @@ def _animer(
     ms: float | None, at: tuple[float, float, float, float],
     scene_size: tuple[float, float] | None,
 ) -> tuple[Animation | None, list[TextAnimator]]:
-    """Traduit un nom d'animation d'ENTRÉE en keyframes (via `contracts.title_anim`).
+    """Bake an ENTRY animation `nom` into keyframes, one `frame_state` call per frame.
 
-    On appelle `frame_state`, la fonction de vérité partagée avec le front, une
-    fois par frame. `dx` y est en FRACTIONS de la largeur de la boîte du titre ;
-    `Transform.dx` est en PIXELS, d'où `scene_size` pour `slide`.
+    `frame_state` gives `dx` as FRACTIONS of the title box width; `Transform.dx` is
+    PIXELS, hence `scene_size` for `slide`.
+
+    Raises:
+        ValueError: unknown `nom`, or `slide` without `scene_size`.
     """
     if nom not in ANIMATIONS:
         raise ValueError(f"animation inconnue {nom!r} ; attendu l'une de {ANIMATIONS}")
@@ -69,11 +70,11 @@ def _animer(
     duree = end - start
     points = grille(start, end, fps)
     etats = [frame_state(spec, None, 0.0, len(text), duree, rel) for _k, rel in points]
-    # etat = (reveal_chars, cursor_on, opacity, scale, dx_fraction, dy_fraction)
+    # state = (reveal_chars, cursor_on, opacity, scale, dx_fraction, dy_fraction)
     if nom == "typewriter":
-        # Un `Transform` ne sait pas révéler des caractères, un animateur de texte
-        # si : le sélecteur `char` cache (opacité 0) les unités dont le centre est
-        # au-delà de `start`, et `start` avance avec le nombre de caractères révélés.
+        # A `Transform` cannot reveal characters, a text animator can: the `char` selector hides
+        # (opacity 0) the units whose centre is past `start`, and `start` advances with the
+        # number of revealed characters.
         n = max(1, len(text))
         revele = [Keyframe(rel, (e[0] if e[0] is not None else len(text)) / n)
                   for (_k, rel), e in zip(points, etats)]
@@ -120,32 +121,32 @@ def title(
     scene_size: tuple[float, float] | None = None,
     id: str = "title",
 ) -> Layer:
-    """Un calque `title` : `text` dans la boîte `at`, habillé.
+    """Return a `title` layer: `text` in the box `at`, styled and optionally animated.
 
-    GÉOMÉTRIE — l'unité de chaque paramètre :
-      - `at` = (x, y, largeur, hauteur) de la boîte, chacun en POURCENTAGE de la
-        scène (largeur pour x et largeur, hauteur pour y et hauteur) ;
-      - `size` : taille de police, en POURCENTAGE de la HAUTEUR de la scène ;
-      - `stroke` : épaisseur du contour, en POURCENTAGE de la HAUTEUR (0 = aucun) ;
-      - `glow` : flou du halo extérieur, en POURCENTAGE de la HAUTEUR (0 = aucun) ;
-      - `scene_size` : (largeur, hauteur) de la scène en PIXELS — requis par
-        `animation="slide"` seulement, dont le déplacement est en pixels ;
-      - `start`, `end` : secondes de scène ; `animation_ms` : millisecondes.
+    Args:
+        at: (x, y, width, height), percent of the SCENE.
+        size: font size, percent of scene HEIGHT.
+        stroke: outline width, percent of scene HEIGHT; 0 disables it.
+        glow: outer halo blur, percent of scene HEIGHT; 0 disables it.
+        font: id resolved in the fonts directory (`SPELL_FONTS_DIR`).
+        color, stroke_color, glow_color: "#RRGGBB"; glow_color None = `color`.
+        background: colour (default `Background`) or a ready `Background`; None = none.
+        align: 'left' | 'center' | 'right'.
+        start, end: scene seconds.
+        animation: entry animation, "bounce" | "fade" | "slide" | "typewriter";
+            baked one keyframe per frame, requires `fps`.
+        animation_ms: its duration, milliseconds; None = 400.
+        effect: pre-baked `Animation` (`zoom_punch(...)`, `shake(...)`); with
+            `animation`, scales multiply and displacements add, so both must share
+            window and `fps`.
+        fps: required when `animation` is set.
+        scene_size: (width, height) in PIXELS; required by `animation="slide"` only.
 
-    HABILLAGE : `font` est un identifiant résolu dans le dossier de polices
-    (`SPELL_FONTS_DIR`) ; `color`, `stroke_color`, `glow_color` (défaut : `color`)
-    sont des couleurs `"#RRGGBB"` ; `background` est une couleur (une
-    `Background` du cœur, aux réglages par défaut du cœur) ou une `Background`
-    déjà montée ; `align` : `'left'`, `'center'` ou `'right'` (horizontal).
+    `typewriter` reveals characters via a text animator; layout stays that of the
+    full text and its cursor is not drawn.
 
-    ANIMATION : `animation` est l'un de `"bounce"`, `"fade"`, `"slide"`,
-    `"typewriter"` (entrée, `animation_ms` de durée, 400 par défaut) ; elle est
-    cuite UNE keyframe par frame et exige `fps`. `effect` est une `Animation`
-    déjà cuite (`zoom_punch(...)`, `shake(...)`) ; avec `animation`, les deux se
-    composent (échelles multipliées, déplacements additionnés) et doivent avoir
-    été cuits sur la même fenêtre et le même `fps`. `typewriter` révèle les
-    caractères par un animateur de texte, la mise en page restant celle du texte
-    entier ; son curseur n'est pas rendu.
+    Raises:
+        ValueError: `animation` without `fps`; unknown animation; `slide` without `scene_size`.
     """
     x, y, w, h = at
     strokes = [Stroke(width=stroke, fill=SolidFill(stroke_color))] if stroke > 0 else []

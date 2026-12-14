@@ -1,8 +1,8 @@
-"""Les entrées/sorties : décodage des sources, encodage mp4, plan audio.
+"""I/O: source decoding, mp4 encoding, audio plan.
 
-Tout ce qui parle à ffmpeg/ffprobe vit ici, pour que le cœur de rendu reste du
-calcul pur. `encode` est le point d'entrée de l'export ; `decodeur` et
-`decodeur_image` ouvrent une source vidéo ou image.
+Everything that talks to ffmpeg/ffprobe lives here, so the render core stays
+pure computation. `encode` is the export entry point; `decodeur` and
+`decodeur_image` open a video or image source.
 """
 
 from .decoder import decodeur, decodeur_image, ferme_tout

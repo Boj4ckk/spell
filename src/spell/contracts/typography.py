@@ -1,16 +1,10 @@
-"""Canonical title/subtitle style contract — the SINGLE source of defaults.
+"""Canonical title/subtitle style contract: the SINGLE source of defaults.
 
-Audit E01-E07: the same concept (default font size, stroke width, title box,
-positions…) used to be written in up to five places with values that did NOT
-match (fontSize 3/4/6/7, strokeWidth 0/0.4/0.5/0.6/2 depending on the code
-path), and `model_dump` then MATERIALISED the backend-only values into
-`montage_json`. Every backend consumer now reads this module; the frontend
-mirrors the same JSON in `frontend-react/src/utils/titleContract.ts`, locked
-by a vitest parity test that reads THIS file — a divergence between the two
-sides fails the frontend gate.
-
-Dependency-free on purpose (json + pathlib only): imported from `models/`,
-every HiLite layer alike without any risk of an import cycle.
+The same concept (font size, stroke width, title box, positions) used to be
+written in several places with values that did not match; every consumer now
+reads this module, and the front end mirrors the same JSON, locked by a parity
+test that reads the JSON. Dependency-free on purpose (`json` and `pathlib`) so it
+can be imported anywhere without risk of an import cycle.
 """
 
 import json
@@ -27,12 +21,11 @@ SUBTITLE: Dict[str, Any] = _CONTRACT["subtitle"]
 TEXT: Dict[str, Any] = _CONTRACT["text"]
 BACKGROUND_PILL: Dict[str, Any] = _CONTRACT["backgroundPill"]
 WORD_BOX: Dict[str, Any] = _CONTRACT["wordBox"]
-# Disposition du flux de mots (mot-à-mot) : gap horizontal ENTRE MOTS et
-# row-gap vertical ENTRE LIGNES du flex de la preview — le rendu lit les
-# mêmes valeurs (wrap + _multiline_spacing).
+# Word-flow layout (word by word): horizontal gap BETWEEN WORDS and vertical row gap
+# BETWEEN LINES; the renderer reads the same values (wrap + line spacing).
 WORD_FLOW: Dict[str, Any] = _CONTRACT["wordFlow"]
 
-# Convenience scalars — the hottest values, named for grep-ability.
+# Convenience scalars: the hottest values, named for grep-ability.
 TITLE_FONT_SIZE: float = float(TITLE["fontSize"])
 TITLE_STROKE_WIDTH: float = float(TITLE["strokeWidth"])
 TITLE_COLOR: str = TITLE["color"]

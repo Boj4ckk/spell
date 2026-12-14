@@ -16,7 +16,7 @@ def _cluster(text:str) -> Iterator[str]:
 def itemize(text:str, font_id:str, size:float) -> list[Run]:
     current_font:Optional[Font] = None
     current_text = ''
-    start = 0  # index, dans `text`, du 1er caractère du run en cours
+    start = 0  # index in `text` of the first character of the current run
 
     runs = []
     for grappe in _cluster(text):
@@ -29,7 +29,6 @@ def itemize(text:str, font_id:str, size:float) -> list[Run]:
         else:
             current_text += grappe
     if current_text:
-        # `current_font`, pas `font` : la boucle peut s'être terminée sur une
-        # grappe qui a prolongé le run courant sans en changer la police.
+        # `current_font`, not `font`: the loop may end on a cluster that extended the current run.
         runs.append(Run(current_font, current_text, start))
     return runs

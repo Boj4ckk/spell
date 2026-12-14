@@ -1,29 +1,14 @@
-"""Courbes d'easing et bruit déterministe — la math PARTAGÉE avec le front et ffmpeg.
+"""Easing curves and deterministic noise, shared with the front end and the ffmpeg chain.
 
-Extrait de `services/edition/effects_builder.py` de HiLite : seuls les symboles
-PURS sont repris (aucun ne construit de filtergraph ffmpeg).
-
-Correspondance des noms. Les symboles à préfixe `_` étaient importés par
-d'autres modules ; ils perdent leur underscore ici :
-
-    _noise_py            -> noise
-    _edge_envelope_py    -> edge_envelope
-    _CURVE_SMOOTH        -> CURVE_SMOOTH
-    _DEF                 -> DEFAULTS
-    _PUNCH_IN_DEFAULT    -> PUNCH_IN_DEFAULT
-    _PUNCH_OUT_DEFAULT   -> PUNCH_OUT_DEFAULT
-
-Inchangés : `cubic_bezier_y`, `zoom_punch_ramp`. `eval_title_effect_transform`
-et `title_effect_max_extents` sont repris aussi, parce que `frame_state`
-(voir `title_anim`) ne peut pas s'en passer ; ils sont purs.
+Pure functions only (nothing builds an ffmpeg filtergraph).
 """
 
 import math
 from typing import Dict
 
-# Mirror of EFFECT_DEFAULTS in frontend-react/src/utils/videoEffects.ts.
-#   zoom : extra scale at intensity 1   amp : shake amplitude (fraction of box)
-#   freq : default oscillation Hz (overridable per effect)
+# Mirror of the front end's effect defaults.
+#   zoom: extra scale at intensity 1   amp: shake amplitude (fraction of box)
+#   freq: default oscillation, Hz (overridable per effect)
 DEFAULTS: Dict[str, Dict[str, float]] = {
     "zoomPunch": {"zoom": 0.6, "amp": 0.0, "freq": 0.0},
     "zoomIn": {"zoom": 0.5, "amp": 0.0, "freq": 0.0},
@@ -34,29 +19,26 @@ DEFAULTS: Dict[str, Dict[str, float]] = {
 }
 
 
-# Default easing curves, mirror of utils/videoEffects.ts (E1). `curve` on a
-# zoomIn/zoomOut overrides CURVE_SMOOTH; `curve_in`/`curve_out` override the
-# punch ramps (with legacy `curve` as fallback for the rise).
+# Default easing curves. `curve` on zoomIn/zoomOut overrides CURVE_SMOOTH;
+# `curve_in`/`curve_out` override the punch ramps (`curve` is the fallback for the rise).
 CURVE_SMOOTH = [0.42, 0.0, 0.58, 1.0]
 PUNCH_IN_DEFAULT = [0.16, 1.0, 0.3, 1.0]
 PUNCH_OUT_DEFAULT = [0.42, 0.0, 0.58, 1.0]
 
 
 def zoom_punch_ramp(d: float) -> float:
-    """Rise/descent ramp length (s) for the « Zoom dézoom » — mirror of
-    zoomPunchRamp() in utils/videoEffects.ts: bounded so a long block keeps
-    punchy ramps (the PLATEAU stretches instead), and ≤ d/2 so the two ramps
-    never overlap."""
+    """Return the rise/descent ramp length in seconds for the zoom punch.
+
+    Bounded to [0.15, 0.9] s so a long block keeps punchy ramps (the PLATEAU
+    stretches instead), and to at most `d / 2` so the two ramps never overlap.
+    """
     return min(0.9, max(0.15, d * 0.35), d / 2)
 
 
 def cubic_bezier_y(x1: float, y1: float, x2: float, y2: float, x: float) -> float:
-    """CSS cubic-bezier(x1,y1,x2,y2) timing function y(x) — exact mirror of
-    cubicBezierY() in utils/videoEffects.ts (Newton + bisection fallback)."""
-    # Endpoints are exact; only the open interval (0, 1) needs solving. A
-    # single boundary guard (instead of two separate `x <= 0` / `x >= 1`
-    # early returns) keeps the analyzer from reading the second comparison as
-    # dead — same clamp, byte-for-byte.
+    """Return y(x) of the CSS cubic-bezier(x1, y1, x2, y2) timing function (Newton, bisection fallback)."""
+    # Endpoints are exact; only the open interval (0, 1) needs solving. One boundary guard
+    # (rather than two early returns) keeps static analysers from flagging the second test as dead.
     if not 0.0 < x < 1.0:
         return 1.0 if x >= 1.0 else 0.0
     cx = 3 * x1
@@ -100,7 +82,7 @@ def cubic_bezier_y(x1: float, y1: float, x2: float, y2: float, x: float) -> floa
 
 
 def edge_envelope(p: float, e: float = 0.12) -> float:
-    """Python mirror of the frontend edgeEnvelope() (smoothstep 12% ramps)."""
+    """Return a smoothstep envelope with 12% ramps at both ends of `p` in [0, 1]."""
     up = min(1.0, max(0.0, p / e))
     down = min(1.0, max(0.0, (1 - p) / e))
     env = min(up, down)
@@ -108,7 +90,7 @@ def edge_envelope(p: float, e: float = 0.12) -> float:
 
 
 def noise(phase: float, seed: float) -> float:
-    """Python mirror of the frontend noise() — deterministic sines in [-1,1]."""
+    """Return deterministic noise in [-1, 1]: a sum of three sines."""
     return (
         math.sin(phase * 6.2831853 + seed) * 0.5
         + math.sin(phase * 4.5429 + seed * 1.7) * 0.3
@@ -122,13 +104,16 @@ def eval_title_effect_transform(
     d: float,
     lt: float,
 ) -> tuple[float, float, float]:
-    """(scale, dx, dy) of a TITLE effect at local time ``lt`` — G (retours
-    2026-07-20). Python mirror of ``evalTitleEffectTransform`` in
-    utils/videoEffects.ts: same motion as the zone effects, minus the shake
-    over-scan (a text PNG is transparent — there is no video edge to hide,
-    so shake translates without inflating the scale). dx/dy are fractions
-    of the title BOX. Used to bake the per-frame PNG sequence the render
-    overlays; the editor preview computes the identical values in CSS.
+    """Return `(scale, dx, dy)` of a title effect at local time `lt`.
+
+    Args:
+        intensity: clamped to [0, 1].
+        d: effect duration, seconds.
+        lt: local time, seconds; outside [0, d] gives the identity `(1, 0, 0)`.
+
+    `dx`/`dy` are FRACTIONS of the title box. Same motion as the zone effects minus
+    the shake over-scan: a text image is transparent, so there is no video edge to
+    hide and shake translates without inflating the scale.
     """
     if effect_type not in DEFAULTS or d <= 0 or lt < 0 or lt > d:
         return (1.0, 0.0, 0.0)
@@ -171,9 +156,7 @@ def eval_title_effect_transform(
 
 
 def title_effect_max_extents(effect_type: str, intensity: float) -> tuple[float, float]:
-    """(max_scale, max_translation_fraction) a title effect can reach —
-    sizes the transparent margin around the baked frames so the motion
-    never clips at the canvas edge."""
+    """Return `(max_scale, max_translation_fraction)` of an effect, to size the margin so motion never clips."""
     if effect_type not in DEFAULTS:
         return (1.0, 0.0)
     k = max(0.0, min(1.0, intensity))

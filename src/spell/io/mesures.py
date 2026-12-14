@@ -1,9 +1,9 @@
-"""Les trois autres lecteurs de l'étape 0 — position, hauteur, dérivée, attaques.
+"""Audio readers: position, pitch, derivative, attacks.
 
-Trois questions qu'un décalage silencieux ne trahit pas à l'oreille, mais que le
-comptage tranche : où le signal commence et finit (en échantillons), quelle est
-sa hauteur dominante, et où se trouvent les discontinuités et les transitoires.
-Rien ici ne connaît `Scene` ni ffmpeg : on lit un wav et on rend des nombres.
+Three questions a silent offset does not betray to the ear but counting settles:
+where the signal starts and ends (in samples), its dominant pitch, and where the
+discontinuities and transients are. Knows neither `Scene` nor ffmpeg: reads a
+wav and returns numbers.
 """
 
 import json
@@ -14,11 +14,10 @@ import numpy as np
 
 
 def _canal(path):
-    """Le canal gauche en float64 et ses métadonnées — la lecture commune.
+    """Return the left channel as float64, the sample rate and the channel count.
 
-    Générique sur la cadence, contrairement à `mire.charge` qui l'ANCRE à
-    48 kHz : ces lecteurs servent aussi à mesurer un fichier venu d'ailleurs,
-    dont la cadence n'est pas la nôtre.
+    Generic in sample rate, unlike `mire.charge` which pins 48 kHz: these readers
+    also measure files from elsewhere.
     """
     with wave.open(str(path), "rb") as w:
         ch, n, sr = w.getnchannels(), w.getnframes(), w.getframerate()
@@ -29,12 +28,11 @@ def _canal(path):
 
 
 def positions(path, seuil=0.05) -> dict:
-    """Le premier et le dernier échantillon NOTABLE, en échantillons.
+    """Return the first and last NOTABLE sample (in samples) plus `sr`, `ch`, `n`, `pic`.
 
-    Le pic sert de référence, et non l'échelle pleine : un montage normalisé à
-    -20 dBFS n'a aucun échantillon près du maximum 16 bits, et un seuil absolu le
-    lirait entièrement comme du silence. Un seuil relatif au pic suit l'échelle
-    du signal.
+    Args:
+        seuil: fraction of the PEAK, not of full scale (a -20 dBFS edit has no
+            sample near the 16-bit maximum and would read as silence).
     """
     v, sr, ch = _canal(path)
     pic = int(np.abs(v).max()) or 1
@@ -50,12 +48,10 @@ def positions(path, seuil=0.05) -> dict:
 
 
 def frequence(path) -> float:
-    """La hauteur dominante, en Hz, par FFT et interpolation parabolique.
+    """Return the dominant pitch in Hz (FFT + parabolic interpolation).
 
-    La fenêtre est prise au MILIEU du fichier et non au début : l'attaque d'un
-    son n'est pas sa hauteur, et le premier dixième d'un fichier y met des
-    transitoires. Un segment trop court pour être fenêtré rend `nan` — un zéro
-    mentirait en se faisant passer pour une hauteur.
+    The window is taken at the MIDDLE of the file: attacks are not pitch. Returns
+    `nan` if the segment is under 512 samples (a zero would pose as a pitch).
     """
     v, sr, _ = _canal(path)
     m = len(v) // 2
@@ -76,18 +72,14 @@ def frequence(path) -> float:
 
 
 def derivee(path) -> dict:
-    """La plus grande dérivée première, sa position, et son rapport au médian.
+    """Return the largest first derivative, its sample, the median and their ratio.
 
-    C'est l'oracle du CLIC. Un raccord met bout à bout deux morceaux dont les
-    phases n'ont aucune raison de coïncider ; la discontinuité qui en résulte
-    est une marche, donc une dérivée aberrante à CE sample — pas une amplitude
-    aberrante, ce qui rendrait un seuil de crête aveugle. Le rapport au médian
-    (et non au maximum) situe le raccord : un raccord propre reste à 1,5×, un
-    raccord décalé d'un quart de période monte à 11,5×.
-
-    `1e-9` au dénominateur plutôt que zéro : un signal constant a une dérivée
-    médiane nulle, et un rapport infini y ferait échouer toute comparaison
-    (`nan` ne satisfait aucune inégalité).
+    The oracle for CLICKS: a splice joins pieces whose phases need not match, giving
+    a step, i.e. an outlier derivative at THAT sample (not an outlier amplitude,
+    which a peak threshold would miss). The ratio to the MEDIAN locates the splice:
+    a clean one stays at 1.5x, one offset by a quarter period reaches 11.5x. `1e-9`
+    floors the denominator: a constant signal has a zero median derivative, and an
+    infinite ratio would fail every comparison (`nan` satisfies no inequality).
     """
     v, _, _ = _canal(path)
     d = np.abs(np.diff(v))
@@ -102,11 +94,9 @@ def derivee(path) -> dict:
 
 
 def attaques(path, seuil=0.3) -> list[int]:
-    """Les positions des ATTAQUES, en échantillons.
+    """Return attack positions in samples: RISING crossings of `seuil` (fraction of the peak) on the absolute envelope.
 
-    Une attaque est un franchissement ASCENDANT du seuil sur l'enveloppe
-    absolue. C'est l'oracle des transitoires : un étirement temporel (WSOLA,
-    `atempo`) en avale ou en double, et le comptage le dit sans écouter.
+    The transient oracle: time stretching (WSOLA, `atempo`) swallows or doubles some.
     """
     v, _, _ = _canal(path)
     e = np.abs(v)
@@ -116,18 +106,16 @@ def attaques(path, seuil=0.3) -> list[int]:
 
 
 def sonde(path, flux: str = "a:0") -> dict:
-    """Ce que le CONTENEUR annonce d'une piste audio — pas ce qu'un wav dirait.
+    """Return what the CONTAINER announces for an audio stream, not what a wav would say.
 
-    `ffprobe` n'expose PAS `nb_samples` pour l'AAC : le compte exact est
-    `duration_ts × time_base`. Pour un mp4 en base 1/48000, `duration_ts` vaut
-    donc EXACTEMENT le nombre d'échantillons — et c'est lui qu'un contrôle doit
-    comparer, pas `duration` en secondes flottantes, qui ramènerait l'arrondi que
-    tout le reste du pipeline évite.
+    ffprobe gives no `nb_samples` for AAC: the exact count is `duration_ts x
+    time_base`. In an mp4 with time base 1/48000, `duration_ts` is EXACTLY the
+    sample count, which is what a check must compare (not float `duration`). Reads
+    the final container because a wav has no start timestamp: a stream desynced by
+    378 ms would pass; `start_pts` there says whether `asetpts` worked.
 
-    La lecture porte sur le CONTENEUR, jamais sur un wav intermédiaire : un wav
-    ne porte pas d'horodatage de départ, donc un flux désynchronisé de 378 ms y
-    passerait au vert (§3.4). C'est `start_pts` sur le conteneur final qui dit
-    si l'`asetpts` a fait son travail.
+    Raises:
+        ValueError: no such stream `flux`.
     """
     lu = json.loads(subprocess.run(
         [

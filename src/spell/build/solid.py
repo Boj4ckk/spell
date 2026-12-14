@@ -1,4 +1,4 @@
-"""`solid` : un aplat de couleur, la base de presque toute scène sans vidéo."""
+"""`solid`: a flat colour fill, the base of most video-less scenes."""
 
 from spell.scene import Layer, SolidContent, SolidFill, Style
 
@@ -12,12 +12,13 @@ def solid(
     z: int = 0,
     id: str = "solid",
 ) -> Layer:
-    """Un calque `solid` rempli de `color` (ex. `"#101018"`).
+    """Return a `solid` layer filled with `color` (e.g. `"#101018"`).
 
-    `at` = (x, y, largeur, hauteur), chacun en POURCENTAGE de la scène (de la
-    largeur pour x et largeur, de la hauteur pour y et hauteur) ; le défaut
-    couvre toute la scène. `start`, `end` : secondes de scène. `z` : ordre de
-    dessin, voir `stack`. `id` : étiquette libre, sans effet sur le rendu.
+    Args:
+        at: (x, y, width, height), percent of the scene; default covers it all.
+        start, end: scene seconds.
+        z: draw order (see `stack`).
+        id: free label, no effect on rendering.
     """
     x, y, w, h = at
     return Layer(

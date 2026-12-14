@@ -1,13 +1,10 @@
-"""Rastériseur — les pixels d'UN calque, sur fond transparent.
+"""Rasterizer: the pixels of ONE layer, on a transparent background.
 
-Backend Skia (le moteur de rendu de Chrome) : le texte y est tracé par le même
-moteur que la preview du navigateur, et les remplissages riches (dégradés,
-textures), ombres et contours multiples sont natifs — là où l'ancien moteur raster demandait
-de les émuler à la main.
+Skia backend (Chrome's renderer): text is drawn by the same engine as the browser
+preview, and rich fills (gradients), shadows and multiple strokes are native.
 
-Le placement du calque sur la frame (`layer.x` / `layer.y`) n'est PAS ici :
-c'est l'affaire du compositeur. Ce module rend une image à la taille de la
-box du calque, et rien d'autre.
+Placing the layer on the frame (`layer.x` / `layer.y`) is NOT here: that is the
+compositor's job. This module returns an image the size of the layer's box.
 """
 
 import math
@@ -41,21 +38,20 @@ from spell.text.model import Run, TextLayout
 from spell.text.place import block_ink
 from spell.text.place import layout as text_layout
 
-# Interligne partagé avec la preview : l'avance entre deux baselines vaut
-# `line-height × font-size` (le contrat), pas la hauteur naturelle de la fonte.
+# Line spacing shared with the preview: the advance between baselines is `line-height * font-size`
+# (the contract), not the font's natural height.
 LINE_HEIGHT = title_contract.LINE_HEIGHT
 
-# Respiration verticale de l'auto-fit, en fraction de la taille de police —
-# le `TITLE_VERTICAL_MARGIN_FACTOR` de la preview. À faire remonter dans
-# `title_contract` : dupliquée des deux côtés, elle finirait par diverger.
+# Vertical breathing room of auto-fit, as a fraction of font size: the preview's
+# `TITLE_VERTICAL_MARGIN_FACTOR`. Duplicated on both sides, so it should move into `title_contract`.
 VERTICAL_MARGIN_FACTOR = 0.25
 
 
-# ── couleurs ────────────────────────────────────────────────────────────────
+# ── colours ──
 
 
 def _rgb(color: str) -> tuple[int, int, int]:
-    """``#RRGGBB`` → ``(r, g, b)``. Tolère la forme courte ``#RGB``."""
+    """Return `#RRGGBB` (or short `#RGB`) as `(r, g, b)` ints."""
     hex_digits = color.lstrip("#")
     if len(hex_digits) == 3:
         hex_digits = "".join(c * 2 for c in hex_digits)
@@ -67,33 +63,32 @@ def _rgb(color: str) -> tuple[int, int, int]:
 
 
 def _argb(color: str, opacity: float = 1.0) -> int:
-    """Couleur hex + opacité ``0..1`` → l'entier ARGB empaqueté de Skia."""
+    """Return hex colour plus opacity in 0..1 as Skia's packed ARGB int."""
     r, g, b = _rgb(color)
     a = round(max(0.0, min(1.0, opacity)) * 255)
     return skia.ColorSetARGB(a, r, g, b)
 
 
-# ── remplissages ────────────────────────────────────────────────────────────
+# ── fills ──
 
 
 def _angle_to_points(
     angle_deg: float, w: int, h: int
 ) -> tuple[tuple[float, float], tuple[float, float]]:
-    """L'axe du dégradé, traversant la box selon l'angle (comme CSS)."""
+    """Return the gradient axis crossing the box at `angle_deg` (CSS convention); `w`, `h` in pixels."""
     rad = math.radians(angle_deg)
     dx, dy = math.cos(rad), math.sin(rad)
     cx, cy = w / 2, h / 2
-    half = (abs(dx) * w + abs(dy) * h) / 2  # demi-longueur de la traversée
+    half = (abs(dx) * w + abs(dy) * h) / 2  # half length of the crossing
     return (cx - dx * half, cy - dy * half), (cx + dx * half, cy + dy * half)
 
 
 def _paint(fill: Fill, box_w: int, box_h: int, **extra) -> skia.Paint:
-    """Le pinceau pour un remplissage donné.
+    """Return the paint for a fill.
 
-    ``fill`` dit la MATIÈRE (couleur unie, dégradé) ; ``extra`` dit le STYLE
-    (contour ou remplissage, épaisseur, filtres) et passe tel quel au ``Paint``.
-    Cette séparation est ce qui permet une seule fonction pour les quatre
-    couches (fond, ombres, contours, remplissage).
+    `fill` is the MATERIAL (solid, gradient); `extra` is the STYLE (stroke or fill,
+    width, filters) and goes to `Paint` as is, so one function serves all four
+    layers (background, shadows, strokes, fill). `box_w`, `box_h` are pixels.
     """
     paint = skia.Paint(AntiAlias=True, **extra)
 
@@ -123,12 +118,10 @@ def _paint(fill: Fill, box_w: int, box_h: int, **extra) -> skia.Paint:
     return paint
 
 
-# ── pipeline d'effets ───────────────────────────────────────────────────────
-#
-# Une forme habillée se peint toujours dans le même ordre ; seule la forme
-# tracée change (du texte, une boîte arrondie). La pipeline reçoit donc une
-# fonction `draw(paint, dx, dy)` qui sait tracer la forme avec le pinceau
-# qu'on lui donne — elle, ne connaît que l'ordre des couches.
+# ── effect pipeline ──
+# A styled shape always paints in the same order; only the drawn shape changes (text, rounded box).
+# The pipeline therefore takes a `draw(paint, dx, dy)` that draws the shape with the given paint and
+# knows nothing but the layer order.
 
 
 Draw = Callable[..., None]
@@ -138,14 +131,12 @@ Keep = Callable[[int], bool]
 
 
 def _run_blob(x: float, y: float, run: Run, keep: Keep) -> Optional[skia.TextBlob]:
-    """Les glyphes d'un run retenus par `keep`, prêts à tracer.
+    """Return a blob of the run's glyphs kept by `keep`, or None if none.
 
-    `drawString` est hors jeu : il remapperait le texte par la `cmap` et
-    jetterait le shaping. On pousse donc les NUMÉROS DE GLYPHES déjà shapés —
-    `MakeFromPosText` est le même piège, il prend du texte.
-
-    `keep` filtre sur l'index du caractère SOURCE, ce qui permet de peindre un
-    mot à part du reste de sa ligne (karaoké) sans re-mettre en page.
+    `drawString` is out: it would remap text through `cmap` and discard shaping, so
+    already-shaped GLYPH IDS are pushed (`MakeFromPosText` is the same trap).
+    `keep` filters on the SOURCE character index, so one word can be painted apart
+    from its line (karaoke) without re-layout.
     """
     picked = [
         (glyph, (x + px, y + dy))
@@ -162,11 +153,7 @@ def _run_blob(x: float, y: float, run: Run, keep: Keep) -> Optional[skia.TextBlo
 
 
 def _draw_lines(canvas: skia.Canvas, layout: TextLayout, keep: Keep) -> Draw:
-    """Trace les lignes de texte à leurs positions, un blob par run.
-
-    Les blobs sont construits une fois et retracés à chaque couche d'effet :
-    la pipeline appelle `draw` cinq ou six fois pour une seule mise en page.
-    """
+    """Return a `Draw` for the text lines, one blob per run, built once and redrawn for each effect layer."""
     blobs = [
         blob
         for line in layout.lines
@@ -181,21 +168,16 @@ def _draw_lines(canvas: skia.Canvas, layout: TextLayout, keep: Keep) -> Draw:
     return draw
 
 
-# ── texte animé par unité ───────────────────────────────────────────────────
-#
-# Un animateur de texte agit sur une PORTION du texte, pas sur le calque entier :
-# on passe donc d'un blob pour tout le texte à un blob par unité, chacun tracé
-# avec sa propre matrice. La sélection (unités, poids) est du texte pur et vit
-# dans `text_range` ; ici on ne fait que ramener une unité à ses glyphes, calculer
-# son pivot (son ENCRE, pas celle du calque) et composer la matrice.
+# ── per-unit animated text ──
+# A text animator acts on a PORTION of the text, not the whole layer: one blob per unit instead of one
+# for all, each with its own matrix. Selection (units, weights) is pure text and lives in `text_range`;
+# here a unit is mapped to its glyphs, its pivot (its INK) computed and the matrix composed.
 
 
 def _glyphs(layout: TextLayout) -> list[tuple[int, int, float, float, skia.Font]]:
-    """Chaque glyphe tracé, en coordonnées de la boîte, avec son index SOURCE.
+    """Return each drawn glyph as `(source_index, glyph, x, y, font)` in box coordinates.
 
-    L'index source (`run.source + cluster`) est la seule clé qui relie un glyphe à
-    une unité de sélecteur : `Run.clusters` donne, pour chaque glyphe, le caractère
-    d'origine dont il provient — la même traçabilité que le karaoké exploite.
+    The source index (`run.source + cluster`) is the only key tying a glyph to a selector unit.
     """
     out: list[tuple[int, int, float, float, skia.Font]] = []
     for line in layout.lines:
@@ -214,13 +196,12 @@ def _glyphs(layout: TextLayout) -> list[tuple[int, int, float, float, skia.Font]
 def _ink_center(
     members: list[tuple[int, int, float, float, skia.Font]]
 ) -> tuple[float, float]:
-    """Le centre de l'ENCRE d'une unité — son pivot propre, jamais celui du calque.
+    """Return the centre of a unit's INK: its own pivot, never the layer's.
 
-    C'est l'« Anchor Point Grouping » d'After Effects : agrandir une lettre autour
-    du centre de la BOÎTE du calque la ferait partir en orbite, tandis que chaque
-    unité doit tourner et grossir autour de son propre centre d'encre. Un membre
-    sans encre (un espace) ne contribue rien ; une unité vide rend (0, 0) et n'est
-    de toute façon jamais relue, faute de glyphe pour la désigner.
+    Scaling a letter around the layer box centre would send it into orbit; each unit
+    turns around its own ink centre ("Anchor Point Grouping" in After Effects). A
+    member without ink (a space) contributes nothing; an empty unit returns (0, 0)
+    and is never read back.
     """
     ink = skia.Rect.MakeEmpty()
     for _, glyph, x, y, font in members:
@@ -229,12 +210,10 @@ def _ink_center(
 
 
 def _blob(members: list[tuple[int, int, float, float, skia.Font]]) -> skia.TextBlob:
-    """Un `TextBlob` des glyphes donnés, une police par run.
+    """Return one `TextBlob` of the given glyphs, one font per run.
 
-    Un blob porte PLUSIEURS runs : une unité qui traverse un repli de police (un
-    emoji dans un mot) reste donc un seul tracé, et sa matrice s'applique d'un
-    bloc. On pousse les NUMÉROS DE GLYPHES déjà shapés, jamais du texte — sinon
-    `cmap` remapperait et jetterait le shaping.
+    A blob holds SEVERAL runs, so a unit crossing a font fallback (an emoji in a
+    word) stays one draw and one matrix. Shaped GLYPH IDS are pushed, never text.
     """
     runs: dict[int, tuple[skia.Font, list[int], list[tuple[float, float]]]] = {}
     for _, glyph, x, y, font in members:
@@ -266,19 +245,18 @@ def _scale(sx: float, sy: float) -> skia.Matrix:
 
 
 def _compose(outer: skia.Matrix, inner: skia.Matrix) -> skia.Matrix:
-    """`outer ∘ inner` — `inner` appliqué d'abord, puis `outer`."""
+    """Return `outer o inner`: `inner` applies first, then `outer`."""
     matrix = skia.Matrix()
     matrix.setConcat(outer, inner)
     return matrix
 
 
 def _unit_matrix(transform, pivot: tuple[float, float]) -> skia.Matrix:
-    """La matrice d'une unité autour de SON encre : `translate(p) rot scale translate(−p)`.
+    """Return a unit's matrix around ITS ink: `translate(p) rotate scale translate(-p)`.
 
-    Même ordre d'opérations que la transformation d'un calque (voir
-    `compositor._push_transform`) — l'échelle puis la rotation, puis `dx`/`dy` en
-    dernier, donc en pixels de sortie et hors de l'échelle. Seule l'ancre change :
-    c'est le pivot de l'unité, l'argument, et jamais celui de la boîte.
+    Same operation order as a layer's transform (`compositor._push_transform`):
+    `dx`/`dy` last, so in output pixels and unscaled. Only the anchor differs: the
+    `pivot` argument, never the box's.
     """
     px, py = pivot
     matrix = _translate(transform.dx, transform.dy)
@@ -291,12 +269,7 @@ def _unit_matrix(transform, pivot: tuple[float, float]) -> skia.Matrix:
 
 
 def _units_of(animator, text: str, glyphs, elapsed: float):
-    """Les unités d'un animateur, et l'unité de CHAQUE glyphe (None si hors sélecteur).
-
-    Le pivot d'une unité vient de l'ENCRE de ses membres (voir `_ink_center`) ; son
-    `Transform` est la valeur animée réduite par le poids (voir `text_range`). On
-    rend aussi l'affectation glyphe → unité, qui servira à les regrouper.
-    """
+    """Return the animator's units and each glyph's unit index (None if outside the selector)."""
     spans_and_weights = text_range.unit_weights(text, animator, elapsed)
     indices = text_range.glyph_units([g[0] for g in glyphs], spans_and_weights)
     values = text_range.animated_values(animator, elapsed)
@@ -312,12 +285,10 @@ def _units_of(animator, text: str, glyphs, elapsed: float):
 
 
 def _motion(key, assigns) -> tuple[skia.Matrix, float]:
-    """La matrice et l'opacité d'un glyphe, composées sur son unité chez CHAQUE animateur.
+    """Return a glyph's matrix and opacity, composed over its unit for EACH animator.
 
-    `key` = le tuple des indices d'unité (None = hors de tout sélecteur, au repos).
-    Les matrices se composent dans l'ordre des animateurs, chacune autour de SON
-    pivot : le second s'applique sur le résultat du premier. Les opacités, elles,
-    se multiplient — deux animateurs d'opacité se cumulent au lieu de s'écraser.
+    `key` is the tuple of unit indices (None = outside every selector, at rest).
+    Matrices compose in animator order, each around ITS pivot; opacities MULTIPLY.
     """
     matrix, opacity = skia.Matrix(), 1.0
     for index, (units, _) in zip(key, assigns):
@@ -333,13 +304,11 @@ def _draw_units(
     canvas: skia.Canvas, layout: TextLayout, content: TitleContent,
     elapsed: float, keep: Keep,
 ) -> Draw:
-    """Un `Draw` par unité : chaque unité porte son propre blob et sa propre matrice.
+    """Return a `Draw` with one blob and one matrix per unit.
 
-    Les glyphes se regroupent par le tuple de leurs unités : ceux d'un même mot
-    partagent la matrice du mot et se tracent d'un seul blob, quand deux caractères
-    animés séparément en ont chacun le leur. La matrice est poussée à CHAQUE appel
-    de `draw`, donc IDENTIQUEMENT à toutes les passes d'effet (ombre, halo, contour,
-    remplissage) : l'ombre d'une lettre animée reste solidaire de sa lettre.
+    Glyphs group by the tuple of their units: those of one word share its matrix and
+    one blob. The matrix is pushed on EVERY `draw` call, so all effect passes
+    (shadow, glow, stroke, fill) move together: a letter's shadow stays with it.
     """
     glyphs = [glyph for glyph in _glyphs(layout) if keep(glyph[0])]
     assigns = [_units_of(a, content.text, glyphs, elapsed) for a in content.animators]
@@ -368,11 +337,10 @@ def _text_draw(
     canvas: skia.Canvas, layout: TextLayout, content: TitleContent,
     elapsed: float, keep: Keep,
 ) -> Draw:
-    """Le `Draw` du texte : un blob par run, ou un blob par unité dès qu'un sélecteur existe.
+    """Return the text `Draw`: a blob per run, or per unit when an animator exists.
 
-    Sans animateur, on rend EXACTEMENT le tracé d'avant (`_draw_lines`), pour que le
-    chemin de tous les titres actuels reste identique au bit. La sélection par unité
-    n'existe que lorsqu'un sélecteur la demande — c'est la porte bit-exacte.
+    Without animators this is EXACTLY the former draw (`_draw_lines`), bit-identical
+    for existing titles: per-unit selection exists only when requested.
     """
     if content.animators:
         return _draw_units(canvas, layout, content, elapsed, keep)
@@ -382,18 +350,13 @@ def _text_draw(
 def _draw_rrects(
     canvas: skia.Canvas, rects: list[skia.Rect], radius: float, oval: bool = False
 ) -> Draw:
-    """Trace des rectangles aux coins arrondis — ou des ovales —, décalés ENSEMBLE.
+    """Return a `Draw` for rounded rects (or ovals), all offset TOGETHER.
 
-    Une liste et non un seul rectangle : en mode `line` le fond est une forme
-    par ligne, et toutes doivent porter exactement le même décalage d'ombre que
-    la forme unique du mode `box`.
-
-    `oval` sert l'aplat rond (`SolidContent.shape == 'circle'`), et il ne
-    s'ajoute pas comme une fonction nouvelle : le rayon de coin et l'ellipse
-    inscrite sont le MÊME arbitrage de forme, et les séparer en deux fonctions
-    aurait recopié la boucle de décalage — celle, précisément, dont dépend que
-    toutes les formes d'une pile portent la même ombre. Le fond de titre
-    n'argumente rien et garde donc le rectangle, au bit près.
+    A list because `line` mode paints one shape per line, and all must carry the
+    same shadow offset as the single `box` shape. `oval` serves the round solid
+    (`SolidContent.shape == 'circle'`); it shares the loop because that loop is what
+    guarantees every shape of a stack gets the same shadow. Title backgrounds keep
+    the rect, bit for bit.
     """
 
     def draw(paint: skia.Paint, dx: float = 0.0, dy: float = 0.0) -> None:
@@ -409,13 +372,11 @@ def _draw_rrects(
     return draw
 
 def _spread_stroke(spread_px: float) -> dict:
-    """La dilatation d'un halo externe, portée par la GÉOMÉTRIE tracée.
+    """Return the Paint kwargs that dilate an outer glow through the drawn GEOMETRY.
 
-    Le `spread` de Photoshop gonfle la forme AVANT de la flouter : on l'obtient
-    exactement en traçant un contour d'épaisseur `2·spread` par-dessus le
-    remplissage — le contour déborde de `spread` de chaque côté, dont la boîte
-    grandit de `2·spread`. Un étalement nul ne rend RIEN : c'est ce qui garantit
-    que le halo historique, sans étalement, reste identique au pixel.
+    Photoshop's `spread` inflates the shape BEFORE blurring: a stroke of width
+    `2 * spread_px` over the fill grows the box by that much. Zero spread returns
+    `{}`, so a spread-less glow stays pixel-identical.
     """
     if spread_px <= 0:
         return {}
@@ -427,14 +388,11 @@ def _spread_stroke(spread_px: float) -> dict:
 
 
 def _inner_glow(blur_px: float, spread_px: float) -> skia.ImageFilter:
-    """Le filtre d'un halo INTERNE : le masque inversé, flouté puis borné à la forme.
+    """Return the INNER glow filter: inverted mask, blurred, bounded to the shape.
 
-    Un halo externe floute la forme et la répand DEHORS ; un halo interne fait
-    l'inverse exact : on garde la forme (le `dst` du `Xfermode`) et on lui retire
-    son flou (`dst·(1 − flou)`), d'où un dégradé qui part des bords et s'éteint
-    vers le centre — rien ne déborde, la forme bornant le tout. L'étalement vise
-    le masque INVERSÉ : dilater l'extérieur revient à ÉRODER la forme, si bien
-    que le halo mord plus loin vers le centre sans jamais sortir.
+    Keeps the shape (the `Xfermode` dst) and subtracts its blur (`dst * (1 - blur)`):
+    a gradient fading inward from the edges. Spread targets the INVERTED mask:
+    dilating the outside ERODES the shape, so the glow bites further inward.
     """
     source = (
         skia.ImageFilters.Erode(spread_px, spread_px) if spread_px > 0 else None
@@ -447,11 +405,11 @@ def _inner_glow(blur_px: float, spread_px: float) -> skia.ImageFilter:
 
 
 def _glow_paint(glow: Glow, box_w: int, box_h: int, scene_h: int) -> skia.Paint:
-    """Le pinceau d'un halo — externe ou interne, étalement compris.
+    """Return a glow paint, outer or inner, spread included.
 
-    Les deux halos partagent le même principe d'étalement (dilater la forme
-    avant de la flouter, jamais un simple surcroît de flou) ; seul le SENS
-    change, parce que le halo interne travaille sur l'inverse de la forme.
+    `glow.blur` and `glow.spread` are percent of scene HEIGHT; `scene_h` in pixels.
+    Both kinds dilate the shape before blurring (never extra blur); only the
+    DIRECTION differs.
     """
     blur_px = glow.blur / 100 * scene_h
     spread_px = glow.spread / 100 * scene_h
@@ -509,13 +467,11 @@ def _paint_styled(
     box_h: int,
     scene_h: int,
 ) -> None:
-    """Peint une forme avec ses effets, du fond vers l'avant.
+    """Paint a shape with its effects, back to front.
 
-    L'ordre suit les « layer styles » de Photoshop : ombres, halos externes,
-    contours, remplissage, puis halos INTERNES. Les externes passent avant le
-    remplissage — ils débordent autour de la forme — tandis que les internes le
-    suivent, sans quoi le remplissage les recouvrirait entièrement : l'effet
-    vit à l'intérieur de la forme, donc au-dessus d'elle.
+    Order follows Photoshop layer styles: shadows, outer glows, strokes, fill, then
+    INNER glows. Outer ones go before the fill (they overflow around the shape);
+    inner ones after it or the fill would cover them (they live inside the shape).
     """
     for shadow in style.shadows:
         blur_px = shadow.blur / 100 * scene_h
@@ -553,15 +509,13 @@ def _paint_styled(
             draw(_glow_paint(glow, box_w, box_h, scene_h))
 
 
-# ── texte ───────────────────────────────────────────────────────────────────
+# ── text ──
 
 
 def _needed_height(layout: TextLayout, font_px: float) -> float:
-    """Hauteur que la boîte doit avoir pour contenir le texte (mode ``grow``).
+    """Return the height the box needs to hold the text (`grow` mode), in pixels.
 
-    Même règle que l'auto-fit de la preview (`syncHeightToContent`) : la hauteur
-    du bloc plus une respiration proportionnelle à la fonte, pour que le texte
-    ne colle pas aux bords.
+    Same rule as the preview's auto-fit: block height plus a margin proportional to the font.
     """
     return layout.height + VERTICAL_MARGIN_FACTOR * font_px
 
@@ -572,17 +526,12 @@ def _align(
     box_w: int,
     box_h: int,
 ) -> TextLayout:
-    """Pose le bloc mis en page DANS la box, encre alignée.
+    """Place the laid-out block INSIDE the box, ink aligned; return the layout.
 
-    Deux axes, deux raisonnements. Horizontalement chaque ligne a sa propre
-    largeur, donc son propre décalage : centrer le bloc ne centrerait pas les
-    lignes. Verticalement elles sont déjà empilées par le moteur de texte, donc
-    on translate le BLOC d'un seul coup.
-
-    Le placement vertical suit les MÉTRIQUES de la fonte (`layout.height`), pas
-    l'encre mesurée : l'encre dépend des lettres tapées (« SALUT » et « Salut ça »
-    n'ont pas la même hauteur), ce qui ferait sauter la boîte à chaque édition.
-    Le CSS `line-height` n'a pas ce défaut, et le contrat le suit.
+    Each line is offset horizontally on its own width; the BLOCK is translated
+    vertically at once, following font METRICS (`layout.height`), not measured ink,
+    which depends on the letters typed ("SALUT" vs "Salut" differ) and would make the
+    box jump on every edit.
     """
     if content.vertical_align == "top":
         dy = 0.0
@@ -600,18 +549,17 @@ def _align(
         else:  # center
             line.x = (box_w - line.ink.width()) / 2 - line.ink.left()
 
-    # L'encre du bloc n'avait pas de sens avant qu'il soit posé : on la refait.
+    # The block's ink was meaningless before it was placed: recompute it.
     layout.ink = block_ink(layout)
     return layout
 
 
 def _active_span(content: TitleContent, t: float) -> Optional[tuple[int, int]]:
-    """L'étendue, en caractères de `content.text`, du mot actif à l'instant `t`.
+    """Return the `(start, end)` character span in `content.text` of the active word at `t`, or None.
 
-    Rendu STATIQUE : à `t` donné un mot est actif ou non, il n'y a rien à
-    interpoler. Les `Word` ne portent que leur texte, pas leur position : on les
-    retrouve par recherche progressive dans le texte, ce qui tolère que le front
-    ait joint les mots autrement que par une simple espace.
+    STATIC rendering: at a given `t` a word is active or not, nothing to
+    interpolate. `Word`s carry text, not position, so they are found by progressive
+    search in the text, tolerating words joined other than by one space.
     """
     if not content.words or content.active_style is None:
         return None
@@ -636,35 +584,29 @@ def _required_pad(
 ) -> int:
     bounds = _styled_bound(content.style, layout.ink,box_w,box_h,scene_h)
     if content.animators:
-        # Le déplacement des animateurs élargit l'encre AVANT qu'on la compare à
-        # la boîte : sans cela, une unité poussée hors de la surface s'y fait
-        # rogner, et une unité entièrement sortie DISPARAÎT — sans message.
-        # Pas d'animateur, pas d'élargissement : la marge de tous les titres
-        # actuels reste identique au bit.
+        # Animator displacement widens the ink BEFORE comparing it with the box: otherwise a unit pushed
+        # outside the surface is clipped, and one pushed fully out DISAPPEARS without a message. No animator,
+        # no widening: the margin of existing titles stays bit-identical.
         bounds.join(_anim_bound(bounds, content.animators))
     if content.background:
-        # Le débord du fond se mesure sur les formes RÉELLEMENT tracées : en
-        # `block`/`line` elles suivent l'encre et peuvent sortir de la boîte du
-        # calque, ce qu'une référence figée sur `box_rect` rognerait.
+        # Background overflow is measured on the shapes ACTUALLY drawn: in `block`/`line` they follow the ink
+        # and may leave the layer box, which a reference frozen on `box_rect` would clip.
         for rect in _background_rects(content, layout, font_px, box_w, box_h):
             bounds.join(_styled_bound(content.background.style, rect,box_w,box_h,scene_h))
     if content.caret:
-        # Le caret se pose en bout de ligne, donc hors de la boîte dès que le
-        # texte la remplit : sans cette marge le curseur serait rogné au moment
-        # précis où il atteint le bord. On borne la bande ENTIÈRE qu'il balaie
-        # (voir `_caret_bande`), de sorte que la taille de la surface ne dépende
-        # pas de l'instant rendu.
+        # The caret sits at the end of the line, so outside the box once the text fills it: without this margin
+        # it would be clipped just as it reaches the edge. The WHOLE band it sweeps is bounded (see
+        # `_caret_bande`) so the surface size does not depend on the rendered instant.
         bande = _caret_bande(layout, content.caret, font_px)
         bounds.join(_styled_bound(content.caret.style, bande, box_w, box_h, scene_h))
     return _pad_pour(bounds, box_w, box_h)
 
 
 def _pad_pour(bounds: skia.Rect, box_w: int, box_h: int) -> int:
-    """Le débord, en pixels entiers, dont la surface doit grandir de chaque côté.
+    """Return the overflow, in whole pixels, by which the surface must grow on each side.
 
-    Partagé par le titre et par l'aplat : les deux posent la même question — de
-    combien les effets sortent-ils de la boîte ? — et deux copies de l'arrondi
-    finiraient par se décaler d'un pixel sans que rien ne lève.
+    Shared by title and solid: two copies of the rounding would drift by a pixel
+    without raising.
     """
     return math.ceil(
         max(
@@ -674,25 +616,19 @@ def _pad_pour(bounds: skia.Rect, box_w: int, box_h: int) -> int:
         )
 
 
-# ── l'excursion des animateurs ──────────────────────────────────────────────
-#
-# La marge d'une surface se prend sur l'encre AU REPOS, mais un animateur de
-# texte déplace chaque unité hors de cette encre. On borne donc l'excursion UNE
-# fois, sur les keyframes, et non à chaque frame : la taille de la surface reste
-# stable, donc l'ancre que le composite en reçoit aussi. Le piège est la courbe
-# à DÉPASSEMENT : un Bézier dont `y` sort de `[0, 1]` franchit la keyframe
-# d'arrivée, donc une borne sur le simple maximum des keyframes serait trop
-# courte — et rognerait précisément les effets « pop » et « bounce ».
+# ── animator excursion ──
+# The surface margin is taken on the REST ink, but a text animator moves units out of it. The excursion
+# is bounded ONCE, on keyframes, not per frame: the surface size, hence the anchor the composite
+# receives, stays stable. The trap is the OVERSHOOT curve: a Bezier with `y` outside [0, 1] crosses the
+# arrival keyframe, so a bound on keyframe maxima alone is too short and would clip "pop" and "bounce".
 
 
 def _track_range(track: list[Keyframe]) -> tuple[float, float]:
-    """Le ``(min, max)`` RÉEL d'une piste, dépassement des courbes compris.
+    """Return the REAL `(min, max)` of a track, curve overshoot included.
 
-    Entre deux keyframes la valeur parcourt l'intervalle de leurs valeurs, et le
-    FRANCHIT quand la courbe sort de ``[0, 1]`` : l'intervalle d'un segment vient
-    donc de `ease_range`, pas des seules valeurs des keyframes. Hors de la plage
-    on MAINTIENT (règle de l'interpolateur), ce que les keyframes extrêmes
-    couvrent déjà.
+    Between keyframes the value spans their interval and CROSSES it when the curve
+    leaves [0, 1], so a segment's interval comes from `ease_range`, not from keyframe
+    values alone. Outside the range the value is held, which extreme keyframes cover.
     """
     keyframes = sorted(track, key=lambda k: k.time)
     bas = haut = keyframes[0].value
@@ -708,11 +644,10 @@ def _track_range(track: list[Keyframe]) -> tuple[float, float]:
 
 
 def _span(animators: list[TextAnimator], prop: str) -> tuple[float, float]:
-    """L'intervalle d'une propriété, SOMMÉ sur les animateurs.
+    """Return a property's interval SUMMED over animators.
 
-    Deux animateurs se composent : leurs translations s'additionnent, leurs
-    rotations aussi, donc la somme des bornes borne la composition. Une piste
-    absente ne contribue rien.
+    Animators compose: translations add, rotations too, so the sum of bounds bounds
+    the composition. An absent track contributes nothing.
     """
     bas = haut = 0.0
     for animator in animators:
@@ -724,11 +659,10 @@ def _span(animators: list[TextAnimator], prop: str) -> tuple[float, float]:
 
 
 def _scale_extreme(animators: list[TextAnimator], prop: str) -> float:
-    """Le plus grand facteur d'échelle ABSOLU d'une propriété, 1 au minimum.
+    """Return a property's largest ABSOLUTE scale factor, at least 1.
 
-    Les échelles se MULTIPLIENT en se composant : on prend le produit des
-    maxima, mais jamais moins de 1 — une réduction ne dilate pas l'encre, et la
-    marge n'a pas à rétrécir.
+    Scales MULTIPLY when composing: take the product of maxima, never under 1 (a
+    reduction does not dilate ink, the margin need not shrink).
     """
     facteur = 1.0
     for animator in animators:
@@ -740,17 +674,16 @@ def _scale_extreme(animators: list[TextAnimator], prop: str) -> float:
 
 
 def _rotated_half(hw: float, hh: float, bas: float, haut: float) -> tuple[float, float]:
-    """Demi-largeur et demi-hauteur de l'encre tournée sur ``[bas, haut]`` degrés.
+    """Return the half width and half height of ink rotated over `[bas, haut]` degrees.
 
-    L'emprise d'un rectangle ``2hw × 2hh`` tourné de ``θ`` vaut
-    ``|cos θ|·hw + |sin θ|·hh`` en largeur, et son symétrique en hauteur. Sur une
-    plage d'angles, le maximum tombe à une borne ou à l'angle critique
-    ``atan(hh/hw)`` (modulo 180°) : on évalue ces candidats, sans échantillonner.
+    A `2hw x 2hh` rectangle rotated by theta spans `|cos t| hw + |sin t| hh` in width
+    (symmetric in height). Over an angle range the maximum is at a bound or at the
+    critical angle `atan(hh/hw)` (mod 180): those candidates are evaluated, no sampling.
     """
     if bas > haut:
         bas, haut = haut, bas
     if haut - bas >= 90.0:
-        # La plage couvre le demi-tour : la demi-diagonale majore les deux axes.
+        # The range covers a half turn: the half diagonal bounds both axes.
         diagonale = math.hypot(hw, hh)
         return diagonale, diagonale
     candidats = [bas, haut]
@@ -771,12 +704,10 @@ def _rotated_half(hw: float, hh: float, bas: float, haut: float) -> tuple[float,
 
 
 def _anim_bound(ink: skia.Rect, animators: list[TextAnimator]) -> skia.Rect:
-    """L'encre élargie de l'excursion des animateurs, bornée une fois pour toutes.
+    """Return the ink widened by the animators' excursion, bounded once for all.
 
-    ``dx``/``dy`` déplacent l'encre ; l'échelle et la rotation la DILATENT autour
-    de son centre, autant que les translations la déplacent. On rend le rectangle
-    qui contient l'encre à TOUTES les valeurs prises sur la durée — dépassements
-    de courbe compris — et c'est lui qu'on joint à la borne de style.
+    `dx`/`dy` move the ink; scale and rotation DILATE it about its centre. Contains the
+    ink at ALL values over the duration, curve overshoot included.
     """
     cx, cy = ink.centerX(), ink.centerY()
     demi_largeur, demi_hauteur = _rotated_half(
@@ -796,11 +727,7 @@ def _anim_bound(ink: skia.Rect, animators: list[TextAnimator]) -> skia.Rect:
 
 
 def _grow(rect: skia.Rect, pad_x: float, pad_y: float) -> skia.Rect:
-    """Élargit une boîte d'encre du padding demandé — sur ses QUATRE côtés.
-
-    `MakeLTRB` et non `MakeXYWH` : on part des bords de l'encre, pas d'une
-    origine, et les deux côtés opposés doivent grandir du même `pad`.
-    """
+    """Return an ink box grown by `pad_x`, `pad_y` pixels on all FOUR sides."""
     return skia.Rect.MakeLTRB(
         rect.left() - pad_x,
         rect.top() - pad_y,
@@ -810,12 +737,10 @@ def _grow(rect: skia.Rect, pad_x: float, pad_y: float) -> skia.Rect:
 
 
 def _inks(layout: TextLayout, mode: str) -> list[skia.Rect]:
-    """Les boîtes d'encre à habiller, dans les coordonnées de la boîte du calque.
+    """Return the ink boxes to dress, in layer-box coordinates.
 
-    `block` rend l'encre du bloc entier — déjà recalculée par l'alignement ;
-    `line` rend celle de chaque ligne, ramenée à sa position courante par
-    `line.x`/`line.baseline`. C'est ce découpage qui donne une forme par ligne
-    là où le bloc n'en donne qu'une.
+    `block` gives the whole block's ink (already recomputed by alignment); `line`
+    gives each line's, moved to its position by `line.x`/`line.baseline`.
     """
     if mode == "block":
         return [layout.ink]
@@ -823,11 +748,9 @@ def _inks(layout: TextLayout, mode: str) -> list[skia.Rect]:
 
 
 def _dernier_mot(text: str) -> Optional[tuple[int, int]]:
-    """L'étendue, en index de CARACTÈRES de `text`, du dernier mot — ou None.
+    """Return the `(start, end)` CHARACTER span of the last word of `text`, or None.
 
-    L'index source est la clé qui relie une étendue aux glyphes (`_glyphs` donne
-    l'index de chaque glyphe), donc on découpe sur le TEXTE et non sur la mise en
-    page : le dernier mot reste ce qu'il est, qu'il tombe seul ou après un repli.
+    Cut on the TEXT, not the layout: the last word stays itself whether alone or after a wrap.
     """
     dernier = None
     for rencontre in re.finditer(r"\S+", text):
@@ -836,12 +759,10 @@ def _dernier_mot(text: str) -> Optional[tuple[int, int]]:
 
 
 def _queue_ink(layout: TextLayout, text: str) -> skia.Rect:
-    """L'encre du DERNIER mot de `text`, dans les coordonnées de la boîte.
+    """Return the ink of the LAST word of `text`, in box coordinates.
 
-    Même formule d'encre que `_ink_center` (les bornes de glyphe posées à leur
-    position de plume), réunies en un rectangle au lieu d'un centre : c'est ce
-    rectangle que la pastille `word` épouse. Vide quand le dernier mot n'a pas de
-    glyphe (texte fait d'espaces), d'où l'absence de forme côté fond.
+    Same ink formula as `_ink_center`, as a rectangle instead of a centre: the `word`
+    pill hugs it. Empty when the last word has no glyph (text of spaces).
     """
     span = _dernier_mot(text)
     ink = skia.Rect.MakeEmpty()
@@ -860,19 +781,11 @@ def _background_rects(
     box_w: int,
     box_h: int,
 ) -> list[skia.Rect]:
-    """Les formes que le fond remplit, selon son mode et l'encre du texte.
+    """Return the shapes the background fills, by mode and text ink.
 
-    `box` garde la boîte entière, de bord à bord : c'est lui qui sert de décor
-    plein cadre, texte ou pas (`backdrop`, `cadre`), donc il ne regarde jamais
-    l'encre. `block` et `line` épousent l'encre ; quand il n'y en a AUCUNE —
-    texte vide, ou fait d'espaces sans glyphe — la boîte du calque trahirait la
-    promesse du mode et une forme de largeur nulle serait un artefact : on ne
-    trace RIEN. C'est la règle de `clone` au web, qui ne pose pas de fragment
-    pour une ligne sans contenu ; un décor plein cadre reste à portée en `box`.
-
-    `word` ne regarde que le DERNIER mot : c'est la pastille du sous-titre
-    mot-à-mot, posée sur le mot qui vient d'apparaître — la preview la met sur
-    le `<span>` qui rebondit, jamais sur ses voisins.
+    `box` keeps the whole box and never looks at ink. `block`/`line` hug the ink; with
+    NO ink (empty text, or spaces) NOTHING is drawn, as CSS `clone`. `word` looks at
+    the LAST word only.
     """
     background = content.background
     if background.mode == "box":
@@ -900,25 +813,19 @@ def _rasterize_title(
     t: float,
     layer_start: float,
 ) -> Raster:
-    """Dessine le texte du calque dans une image RGBA de ``box_w × box_h``.
+    """Draw the layer's text into an RGBA image of `box_w x box_h` pixels.
 
-    Les effets sont peints en couches, du fond vers l'avant (modèle des « layer
-    styles » de Photoshop / After Effects) : ce qui est tracé en dernier passe
-    au-dessus. Chaque couche reste visible malgré la superposition parce que
-    son décalage (ombres), son étalement (glows) ou son épaisseur (contours) la
-    fait dépasser des suivantes — d'où les contours triés du plus épais au plus
-    fin.
-
-    `t` est le temps ABSOLU de la scène : le karaoké le lit tel quel (ses `Word`
-    portent des instants absolus), tandis que les animateurs de texte le ramènent
-    à l'horloge du calque (`t - layer_start`), comme toute `Animation`.
+    Effects paint back to front (Photoshop layer styles); each stays visible because
+    its offset (shadows), spread (glows) or thickness (strokes) overflows the next,
+    hence strokes sorted thickest first. `t` is ABSOLUTE scene seconds: karaoke reads
+    it as is (its `Word`s hold absolute instants); text animators rebase it to the
+    layer clock (`t - layer_start`).
     """
     font_px = content.font_size / 100 * scene_h
     elapsed = t - layer_start
 
-    # `point` = le « point text » de Photoshop : pas de césure douce, la boîte
-    # se dimensionne sur le texte. `box` = le « paragraph text », la largeur de
-    # la boîte contraint la césure.
+    # `point` is Photoshop's "point text": no soft wrap, the box sizes to the text. `box` is "paragraph
+    # text": the box width constrains wrapping.
     point = content.box_mode == "point"
     layout = text_layout(
         content.text,
@@ -932,7 +839,7 @@ def _rasterize_title(
     if point:
         box_w = max(box_w, math.ceil(max(line.width for line in layout.lines)))
     if point or content.overflow == "grow":
-        # Arrondi au pixel SUPÉRIEUR : tronquer rognerait la dernière ligne.
+        # Round UP to the pixel: truncating would clip the last line.
         box_h = max(box_h, math.ceil(_needed_height(layout, font_px)))
 
     _align(content, layout, box_w, box_h)
@@ -944,16 +851,15 @@ def _rasterize_title(
 
 
     if content.overflow == "clip":
-        # Tout ce qui suit est borné à la boîte. Les ombres et halos qui
-        # dépassaient légitimement sont coupés eux aussi : c'est le contrat du
-        # mode, la boîte fait office de cadre.
+        # Everything below is bounded to the box. Shadows and glows that legitimately overflowed are cut too:
+        # that is the mode's contract, the box acts as a frame.
         canvas.clipRect(skia.Rect(0, 0, box_w, box_h))
 
 
   
 
-    # La boîte d'abord — elle est derrière le texte — puis le texte. Les deux
-    # passent par la même pipeline d'effets, seule la forme tracée diffère.
+    # The box first (it is behind the text), then the text; both go through the same effect pipeline,
+    # only the drawn shape differs.
     if content.background:
         radius = content.background.radius * font_px
         _paint_styled(
@@ -968,10 +874,9 @@ def _rasterize_title(
             scene_h,
         )
 
-    # Karaoké : le mot actif est peint APRÈS les autres et avec son propre
-    # style, donc ses effets passent par-dessus ses voisins — c'est ce qu'on
-    # veut d'un mot mis en avant. Hors karaoké, `span` est None et la première
-    # passe prend tous les glyphes.
+    # Karaoke: the active word is painted AFTER the others with its own style, so its effects go over its
+    # neighbours (what a highlighted word wants). Outside karaoke `span` is None and the first pass takes
+    # every glyph.
     span = _active_span(content, t)
     _paint_styled(
         content.style,
@@ -990,8 +895,8 @@ def _rasterize_title(
         )
 
     if content.caret:
-        # APRÈS le texte, donc par-dessus : un curseur est au-dessus de ce qu'il
-        # écrit, et un bloc plein doit pouvoir recouvrir le caractère à venir.
+        # AFTER the text, hence on top: a cursor sits above what it writes, and a full block must be able to
+        # cover the coming character.
         unite, transform = _caret_state(content, elapsed)
         x, baseline = _caret_ancre(layout, content.text, content.caret, unite)
         _paint_styled(
@@ -1009,28 +914,18 @@ def _rasterize_title(
     )
 
 
-# ── le caret ────────────────────────────────────────────────────────────────
-#
-# Ce qui manquait au curseur de machine à écrire n'était PAS un `blink_hz` : le
-# clignotement est de l'animation, et le modèle en a déjà une. Ce qui manquait
-# était le TRAIT, posé à la frontière du texte franchi. Le reste — où est cette
-# frontière, de combien le curseur avance quand elle bouge — est du texte pur et
-# vit dans `text_range` ; ici on ne fait que la traduire en pixels, parce que
-# seul ce module connaît les glyphes.
+# ── caret ──
+# The typewriter cursor lacked a TRAIT at the crossed-text boundary, not a `blink_hz` (blinking is
+# animation, which the model already has). Where the boundary is and how far it advances is pure text
+# and lives in `text_range`; here it is only translated to pixels, since only this module knows glyphs.
 
 
 def _caret_ancre(layout: TextLayout, text: str, caret, unite: int):
-    """Le point `(x, baseline)` de la frontière, en coordonnées de la boîte.
+    """Return the `(x, baseline)` of the boundary, in box coordinates.
 
-    On cherche le PREMIER glyphe dont le caractère source atteint la frontière :
-    sa position de plume EST l'avance du texte franchi, par construction de la
-    mise en page. Chercher l'égalité stricte serait fragile — une ligature ou une
-    grappe de graphèmes couvre plusieurs caractères d'un seul glyphe, et la
-    frontière peut tomber au milieu.
-
-    Quand aucun glyphe ne l'atteint, le caret est APRÈS le dernier : sa position
-    est l'avance de la dernière ligne (`line.x + line.width`), la seule mesure qui
-    la donne — aucun glyphe ne désigne cet endroit.
+    Uses the pen position of the FIRST glyph whose source character reaches the
+    boundary (strict equality would fail inside a ligature or grapheme cluster). With
+    none, the caret is AFTER the last glyph: the last line's advance.
     """
     ch = text_range.caret_char(text, caret.unit, unite)
     if ch is not None:
@@ -1046,30 +941,24 @@ def _caret_ancre(layout: TextLayout, text: str, caret, unite: int):
 
 
 def _caret_rect(x: float, baseline: float, caret, font_px: float) -> skia.Rect:
-    """La boîte du trait : son bord GAUCHE sur la frontière, dressée sur la ligne de base.
+    """Return the stroke box: LEFT edge on the boundary, standing on the baseline.
 
-    Le bord gauche et non le centre : le caret occupe alors exactement la place
-    que l'unité suivante va prendre, ce qui est la sémantique du bloc plein des
-    terminaux et rend `width` lisible (0,6 em couvre le caractère à venir). Un
-    caret centré sur la frontière se chevaucherait avec le texte déjà posé.
-
-    `width` et `height` sont en EM, comme les paddings de `Background` : le trait
-    suit la police, jamais la définition de sortie.
+    Left edge, not centre: the caret then occupies the place the next unit will
+    take (terminal block semantics; `width` 0.6 em covers the coming character). A
+    centred caret would overlap the text already placed. `caret.width`/`height` are
+    in EM of the font.
     """
     hauteur = caret.height * font_px
     return skia.Rect.MakeXYWH(x, baseline - hauteur, caret.width * font_px, hauteur)
 
 
 def _caret_draw(canvas: skia.Canvas, rect: skia.Rect, transform) -> Draw:
-    """Le `Draw` du caret, sa propre animation comprise.
+    """Return the caret's `Draw`, its own animation included.
 
-    Le `Transform` vient de l'`Animation` du caret et de nulle part ailleurs :
-    c'est ce qui permet de faire CLIGNOTER le curseur sans éteindre le texte, là
-    où animer `Layer.transform.opacity` les emporterait tous les deux. La matrice
-    se compose autour du centre du caret, comme une unité de texte tourne autour
-    de sa propre encre (`_unit_matrix`), et l'opacité module le pinceau à chaque
-    passe d'effet — ombre, halo, contour, remplissage —, donc l'ombre du curseur
-    s'éteint avec lui.
+    The `Transform` comes from the caret's `Animation` only: that is what lets the
+    cursor BLINK without blanking the text (animating `Layer.transform.opacity`
+    would take both). The matrix composes about the caret centre; opacity modulates
+    the paint on every effect pass, so the cursor's shadow fades with it.
     """
     matrix = _unit_matrix(transform, (rect.centerX(), rect.centerY()))
 
@@ -1087,16 +976,11 @@ def _caret_draw(canvas: skia.Canvas, rect: skia.Rect, transform) -> Draw:
 
 
 def _caret_state(content: TitleContent, elapsed: float):
-    """L'état du caret à l'instant rendu : `(unité franchie, Transform)`.
+    """Return the caret state at the rendered instant: `(unit crossed, Transform)`.
 
-    Appelé par le rastériseur ET par la clé du cache — le MÊME appel, comme
-    `_active_span` pour le mot actif du karaoké et `index_for` pour l'index d'une
-    image animée. C'est la seule façon de garantir qu'une image mise en cache ne
-    puisse pas survivre au déplacement du curseur : un caret qui bouge sans
-    changer la clé serait servi périmé, et ça ne lèverait jamais.
-
-    L'unité FRANCHIE plutôt que la fraction brute : le caret snappe, donc deux
-    fractions voisines donnent les mêmes pixels et doivent partager la clé.
+    Also called by the cache key (the SAME call as the rasterizer's), or a moving caret
+    under an unchanged key would be served stale without raising. The unit CROSSED, not
+    the raw fraction: the caret snaps, so nearby fractions share pixels.
     """
     caret = content.caret
     position = text_range.caret_position(caret, elapsed)
@@ -1107,13 +991,11 @@ def _caret_state(content: TitleContent, elapsed: float):
 
 
 def _caret_bande(layout: TextLayout, caret, font_px: float) -> skia.Rect:
-    """TOUTES les positions que le caret peut prendre, réunies en un rectangle.
+    """Return ALL positions the caret can take, united in one rectangle.
 
-    Le débord d'une surface doit être STABLE dans le temps : calculé sur la
-    position du caret à l'instant rendu, il changerait à chaque frame et ferait
-    respirer la taille de l'image rastérisée. On borne donc la BANDE que le
-    curseur balaie — de l'origine de chaque ligne jusqu'à son avance, plus la
-    largeur du trait —, ce qui ne dépend que de la mise en page.
+    Surface overflow must be STABLE over time: computed from the instant's caret it
+    would change every frame. The BAND swept (each line's origin to its advance, plus
+    stroke width) depends on layout only.
     """
     bande = skia.Rect.MakeEmpty()
     for line in layout.lines:
@@ -1124,17 +1006,14 @@ def _caret_bande(layout: TextLayout, caret, font_px: float) -> skia.Rect:
     return bande
 
 
-# ── l'aplat ─────────────────────────────────────────────────────────────────
+# ── solid ──
 
 
 def _rasterize_solid(content, box_w: int, box_h: int, scene_h: int) -> Raster:
-    """La boîte du calque, remplie et habillée — rectangle ou ellipse inscrite.
+    """Return the layer box filled and styled: rectangle or inscribed ellipse.
 
-    Aucune mise en page, aucun temps : un aplat est la plus simple des formes, et
-    tout ce qui le rend intéressant est déjà dans `Style` — d'où la réutilisation
-    stricte de `_paint_styled`, la même pipeline d'effets que le texte et que le
-    fond de titre. Un dégradé plein cadre, un cartouche cerné et ombré, une
-    vignette radiale sombre : rien de tout cela ne demande une ligne de plus ici.
+    No layout, no time: everything interesting is in `Style`, hence strict reuse of
+    `_paint_styled`, the same effect pipeline as text and title background.
     """
     rect = skia.Rect.MakeWH(box_w, box_h)
     pad = _pad_pour(
@@ -1156,43 +1035,34 @@ def _rasterize_solid(content, box_w: int, box_h: int, scene_h: int) -> Raster:
     return Raster(surface.makeImageSnapshot(), pad, pad)
 
 
-# ── vidéo ───────────────────────────────────────────────────────────────────
+# ── video ──
 
-# Linéaire ici, alors que le composite garde son cubique (`compositor.SAMPLING`) :
-# le même noyau n'a pas le même rapport qualité/prix sur les deux natures
-# d'image, et c'est cette ASYMÉTRIE qui tranche, pas une préférence générale.
+# Linear here, while the composite keeps cubic (`compositor.SAMPLING`): the same kernel has a different
+# quality/cost ratio on the two kinds of image, and that ASYMMETRY decides.
 #
-# Le rééchantillonnage vidéo était le poste de coût dominant du rendu, et de
-# loin : mesuré sur un `cover` 1920×1080 → 1080×1920, l'agrandissement cubique
-# prend 38,9 ms/frame quand le linéaire en prend 6,2, pour un décodage qui n'en
-# prend que 8,1. Sur la scène complète — vidéo réelle en `cover` plus un
-# titre — on passe ainsi de 71 à 39 ms/frame, soit 45 % de moins.
+# Video resampling was the dominant render cost by far. Measured on a 1920x1080 -> 1080x1920 `cover`:
+# cubic enlargement takes 38.9 ms/frame, linear 6.2, for a decode of 8.1. On the full scene (real
+# `cover` video plus a title) 71 -> 39 ms/frame, 45% less.
 #
-# Ce que ces 33 ms achetaient, mesuré par réduction puis réagrandissement ×1,78
-# avec PSNR contre l'original : +0,24 dB sur une frame vidéo réelle, contre
-# +0,72 dB sur un titre composé. Le cubique rapporte donc 3× plus sur du TEXTE
-# que sur de la VIDÉO, et la raison est dans le contenu : un titre rastérisé a
-# des arêtes mathématiquement exactes que le cubique restaure, alors qu'une
-# frame H.264 a déjà perdu son détail fin (chrominance stockée au quart de la
-# résolution, hautes fréquences quantifiées) — ce que le cubique y rehausse
-# inclut donc les artefacts du codec. Sous 0,5 dB rien ne se distingue sur une
-# image fixe, et il s'agit ici de vidéo en mouvement.
+# What those 33 ms bought, measured by downscale then re-enlarge x1.78 with PSNR against the original:
+# +0.24 dB on a real video frame versus +0.72 dB on a composed title: cubic pays 3x more on TEXT. A
+# rasterized title has mathematically exact edges that cubic restores, while an H.264 frame has already
+# lost fine detail (chroma at quarter resolution, quantized high frequencies), so what cubic sharpens
+# there includes codec artifacts. Below 0.5 dB nothing is distinguishable on a still, and this is video.
 #
-# `skia.SamplingOptions()` tout court ne ferait PAS l'affaire : son défaut est
-# `kNearest`, qui escalierait les bords. Le linéaire se demande explicitement.
-# Les deux colonnes de chiffres se rejouent avec `sampling_measures.py`.
+# `skia.SamplingOptions()` alone would NOT do: its default is `kNearest`, which staircases edges.
+# Linear must be requested explicitly.
 SAMPLING_VIDEO = skia.SamplingOptions(skia.FilterMode.kLinear)
 
 
 def _cadre_centre(
     aspect_w: float, aspect_h: float, box_w: float, box_h: float
 ) -> skia.Rect:
-    """Le plus grand rectangle de rapport `aspect_w:aspect_h` centré dans la boîte.
+    """Return the largest `aspect_w:aspect_h` rectangle centred in the box.
 
-    Une seule fonction sert `cover` et `contain` parce que les deux posent la
-    MÊME question dans deux sens : `cover` réduit la SOURCE au rapport de la
-    boîte (ce qui rogne), `contain` réduit la DESTINATION au rapport de la
-    source (ce qui laisse des bandes).
+    One function serves `cover` and `contain`: they ask the SAME question both ways.
+    `cover` shrinks the SOURCE to the box ratio (crops); `contain` shrinks the
+    DESTINATION to the source ratio (leaves bars).
     """
     facteur = min(box_w / aspect_w, box_h / aspect_h)
     largeur, hauteur = aspect_w * facteur, aspect_h * facteur
@@ -1204,20 +1074,21 @@ def _cadre_centre(
 def _cadrage(
     fit: str, region: skia.Rect, box_w: int, box_h: int
 ) -> tuple[skia.Rect, skia.Rect]:
-    """Le rectangle LU dans la source et le rectangle PEINT dans la boîte.
+    """Return `(rect READ in the source, rect PAINTED in the box)`.
 
-    `region` est DÉJÀ la zone choisie (ou l'image entière). On la CADRE ensuite,
-    jamais l'inverse : cadrer d'abord sur l'image entière puis chercher la zone
-    dans le résultat appliquerait le recadrage au mauvais endroit dès que leurs
-    rapports d'aspect diffèrent, et la boîte montrerait un bout de la zone
-    voisine — un défaut qui ne lève pas.
+    `region` is ALREADY the chosen zone (or whole image); fit is applied to it, never
+    the reverse: fitting the whole image first then locating the zone would crop in
+    the wrong place when aspect ratios differ, showing part of the neighbouring zone
+    without raising.
+
+    Raises:
+        NotImplementedError: `fit` not `cover` | `contain` | `stretch`.
     """
     larg, haut = region.width(), region.height()
     boite = skia.Rect.MakeWH(box_w, box_h)
     if fit == "cover":
-        # Le plus grand cadre au rapport de la BOÎTE posé DANS la zone, ramené
-        # à l'origine de l'image par la sienne : c'est ce décalage qui manque
-        # quand la zone ne commence pas à (0, 0).
+        # The largest frame at the BOX ratio placed INSIDE the zone, shifted by the zone's origin: that
+        # offset is what is missing when the zone does not start at (0, 0).
         crop = _cadre_centre(box_w, box_h, larg, haut)
         crop.offset(region.left(), region.top())
         return crop, boite
@@ -1229,12 +1100,11 @@ def _cadrage(
 
 
 def _source_region(content: VideoContent, image: skia.Image) -> skia.Rect:
-    """Le rectangle de la source LU par le calque, en pixels de l'image.
+    """Return the source rectangle READ by the layer, in pixels of the decoded image.
 
-    Sans zone déclarée, c'est l'image ENTIÈRE : `MakeWH` pose exactement les
-    bornes de l'image, donc le cadrage d'avant la zone retrouve ses pixels au
-    bit. Avec une zone, les pourcentages sont projetés sur l'image DÉCODÉE —
-    c'est la définition de la source qui sert d'unité, pas celle de la sortie.
+    No zone means the WHOLE image (bit-identical to zone-less fitting). With a zone,
+    percentages project onto the DECODED image: the source's resolution is the unit,
+    not the output's.
     """
     zone = content.source_zone
     if zone is None:
@@ -1248,13 +1118,11 @@ def _source_region(content: VideoContent, image: skia.Image) -> skia.Rect:
 
 
 def _pose_directe(image: skia.Image, src: skia.Rect, box_w: int, box_h: int) -> bool:
-    """Vrai quand la boîte est la source, pixel pour pixel.
+    """Return True when the box is the source, pixel for pixel.
 
-    Alors on rend l'image décodée TELLE QUELLE, sans surface intermédiaire :
-    faire un aller-retour par `drawImageRect` à l'échelle 1 ferait quand même
-    passer les pixels par le rééchantillonneur, et l'égalité au bit avec une
-    extraction directe d'ffmpeg — le seul contrôle qui prouve qu'on ne convertit
-    rien — serait perdue pour rien.
+    The decoded image is then returned AS IS, without an intermediate surface: a
+    `drawImageRect` round trip at scale 1 would still pass pixels through the
+    resampler and lose bit equality with a direct ffmpeg extraction.
     """
     return (
         box_w == image.width()
@@ -1272,13 +1140,11 @@ def _ajuste(
     box_w: int,
     box_h: int,
 ) -> Raster:
-    """Pose une image ajustée à la boîte — le corps commun du calque image.
+    """Return an image fitted to the box: the body shared by video and image layers.
 
-    Le chemin de la vidéo et celui de l'image DIFFÈRENT sur tout ce qui précède
-    l'image obtenue (d'où vient la frame, quelle zone est lue) et COÏNCIDENT sur
-    tout ce qui suit (cadrage, découpe circulaire, pose directe). Ce corps est
-    donc le tronc commun : le factoriser n'est pas une économie de lignes, c'est
-    ce qui garantit que les deux natures ne divergeront jamais sur la géométrie.
+    Video and image paths DIFFER before the image is obtained (frame source, zone)
+    and COINCIDE after (fit, circular cut, direct placement); sharing this body
+    guarantees they never diverge on geometry.
     """
     src, dst = _cadrage(fit, region, box_w, box_h)
     rond = shape == "circle"
@@ -1287,17 +1153,14 @@ def _ajuste(
 
     surface = skia.Surface(box_w, box_h)
     canvas = surface.getCanvas()
-    # Transparent et non noir : en `contain` les bandes ne sont pas de l'image,
-    # et c'est au composite de décider ce qu'on voit à travers — un calque posé
-    # sur un autre doit le laisser paraître dans ses bandes.
+    # Transparent, not black: in `contain` the bars are not image, and the composite decides what shows
+    # through them.
     canvas.clear(skia.Color4f.kTransparent)
     if rond:
-        # Caméra flottante, ou sticker rond : l'ellipse inscrite dans la boîte.
-        # Le chemin est posé AVANT le dessin — clipser après ne retirerait rien,
-        # et le coin laissé plein recouvrirait le fond sous une pastille carrée.
-        # Le masque est une découpe du CONTENU : c'est pour lui seul qu'on
-        # renonce à la pose directe, qui rendrait l'image décodée sans surface
-        # où poser le chemin.
+        # Floating camera or round sticker: the ellipse inscribed in the box. The path is set BEFORE drawing:
+        # clipping afterwards removes nothing and the full corners would cover the backdrop under a square
+        # pill. The mask cuts the CONTENT, which is why direct placement is waived (it returns the decoded
+        # image with no surface to hold the path).
         chemin = skia.Path()
         chemin.addOval(skia.Rect.MakeWH(box_w, box_h))
         canvas.save()
@@ -1311,12 +1174,10 @@ def _ajuste(
 def _rasterize_video(
     content: VideoContent, box_w: int, box_h: int, t: float, layer_start: float
 ) -> Raster:
-    """La frame de la source visible à l'instant `t`, ajustée à la boîte.
+    """Return the source frame visible at `t`, fitted to the box.
 
-    Le calcul du temps est la seule arithmétique qui compte ici : un calque
-    actif depuis `layer_start` montre la source à `source_start + (t -
-    layer_start)`. Passer `t` brut serait juste tant que le montage commence à
-    zéro et faux au premier calque déplacé.
+    A layer active since `layer_start` shows the source at `source_start + (t -
+    layer_start)`; raw `t` is right only while the edit starts at zero.
     """
     image = decodeur(content.path).image_at(
         content.source_start + (t - layer_start)
@@ -1328,14 +1189,12 @@ def _rasterize_video(
 def _rasterize_image(
     content: ImageContent, box_w: int, box_h: int, t: float, layer_start: float
 ) -> Raster:
-    """L'image (fixe ou animée) visible à l'instant `t`, ajustée à la boîte.
+    """Return the (still or animated) image visible at `t`, fitted to the box.
 
-    Deux horloges se raccordent ici. Le décodeur raisonne en temps de SOURCE
-    (`index_at`, `image_at`), le montage en temps de scène : c'est `index_for`
-    qui fait le pont, en repliant le temps écoulé depuis l'ouverture du calque
-    sur un tour (`loop`) ou en le figeant (`hold`). La région lue est l'image
-    ENTIÈRE : une image n'a pas de `source_zone`, c'est un fichier, pas une
-    source à cadrer.
+    Two clocks meet here: the decoder uses SOURCE time, the edit scene time;
+    `index_for` bridges them by folding the time since the layer opened onto one loop
+    (`loop`) or freezing it (`hold`). The region read is the WHOLE image (an image
+    has no `source_zone`).
     """
     decodeur_image_ouvert = decodeur_image(content.path)
     image = decodeur_image_ouvert.image_for(t - layer_start, content.loop)
@@ -1346,22 +1205,18 @@ def _rasterize_image(
 def rasterize(
     layer: Layer, scene_w: int, scene_h: int, t: float = 0.0, scale: float = 1.0
 ) -> Raster:
-    """Les pixels d'un calque, sur fond transparent, à la taille de sa box.
+    """Return the layer's pixels on a transparent background, at its box size.
 
-    La géométrie du calque est en % de la sortie : les dimensions de la scène
-    servent d'unité de conversion (la police suit la HAUTEUR, comme le `cqh`
-    de la preview).
+    Args:
+        scene_w, scene_h: output size in pixels; layer geometry is PERCENT of it
+            (font size follows the HEIGHT).
+        t: scene seconds; only karaoke reads it (rendering is STATIC per frame).
+        scale: raster density for SHARPNESS (enlarging a raster softens text);
+            rasterizes as if the scene were `scale` times larger, so box, font, stroke
+            and blur all follow. `Raster.scale` records it; the composite divides by it.
 
-    `t` ne sert qu'au karaoké : le rendu reste STATIQUE par frame, c'est le
-    mot actif à cet instant qui change, pas une interpolation.
-
-    `scale` est là pour la NETTETÉ : agrandir une image rastérisée ramollit le
-    texte, parce que Skia rééchantillonne des pixels au lieu de retracer les
-    contours. Un calque qu'on sait grossir doit donc être dessiné dense dès le
-    départ. Rastériser à `scale`, c'est rastériser comme si la scène était
-    `scale` fois plus grande : tout étant déjà en % de la scène, cette seule
-    multiplication à l'entrée emporte la boîte, la police, l'épaisseur des
-    contours et le rayon des flous — d'où l'absence de `* scale` dans le corps.
+    Raises:
+        NotImplementedError: content type not handled.
     """
     scene_w = round(scene_w * scale)
     scene_h = round(scene_h * scale)
@@ -1379,7 +1234,7 @@ def rasterize(
     else:
         raise NotImplementedError(f"kind non géré: {layer.kind}")
 
-    # Le composite ne peut pas deviner la densité : on l'estampille, à lui
-    # de rediviser pour que la taille à l'écran ne dépende pas de `scale`.
+    # The composite cannot guess the density: stamp it, and the composite divides it back so on-screen
+    # size does not depend on `scale`.
     raster.scale = scale
     return raster

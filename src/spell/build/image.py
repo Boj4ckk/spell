@@ -1,4 +1,4 @@
-"""`image` : une image fixe ou animée posée dans une boîte."""
+"""`image`: a still or animated image placed in a box."""
 
 from spell.scene import Animation, ImageContent, Layer
 
@@ -14,13 +14,13 @@ def image(
     effect: Animation | None = None,
     id: str = "image",
 ) -> Layer:
-    """Un calque `image` montrant le fichier `path`.
+    """Return an `image` layer showing the file `path` (still or animated).
 
-    `at` = (x, y, largeur, hauteur), chacun en POURCENTAGE de la scène (largeur
-    pour x et largeur, hauteur pour y et hauteur). `start`, `end` : secondes de
-    scène. `fit` : `'contain'` (défaut du cœur pour une image : un autocollant
-    détouré ne doit pas perdre un coin), `'cover'` ou `'stretch'`. `effect` : une
-    `Animation` déjà cuite (voir `effect.py`), posée telle quelle.
+    Args:
+        at: (x, y, width, height), percent of the scene.
+        start, end: scene seconds.
+        fit: 'contain' (default, keeps a cut-out sticker's corners) | 'cover' | 'stretch'.
+        effect: pre-baked `Animation`, used as is.
     """
     x, y, w, h = at
     return Layer(

@@ -1,8 +1,7 @@
-"""Le modèle de scène : ce que le compositeur sait rendre, sans aucune logique de rendu.
+"""The scene model: what the compositor can render, with no rendering logic.
 
-Découpé par rôle (habillage, contenu, animation, calque, audio, scène) ; les 24
-dataclasses sont ré-exportées ici pour que `from spell.scene import Layer`
-fonctionne sans connaître le fichier qui l'héberge.
+Split by role (styling, content, animation, layer, audio, scene); the 24
+dataclasses are re-exported here so `from spell.scene import Layer` works.
 """
 
 from .anim import Animation, Keyframe, RangeSelector, TextAnimator, Transform
@@ -29,7 +28,7 @@ from .style import (
     Style,
 )
 
-__all__ = [  # noqa: RUF022  (groupé par fichier, pas par ordre alphabétique)
+__all__ = [  # noqa: RUF022  (grouped by file, not alphabetical)
     # style
     "SolidFill", "GradientFill", "Glow", "Stroke", "Shadow", "Style",
     "Background", "Caret",

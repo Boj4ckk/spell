@@ -1,27 +1,28 @@
-"""La grille de rendu : les instants où une keyframe doit tomber.
+"""Render grid: the instants at which a keyframe must land.
 
-Module privé de `build/`. Un effet cuit ou une animation de titre émet UNE
-keyframe par frame rendue ; ce module est l'unique endroit qui dit lesquelles.
-Le moteur échantillonne la frame `k` à `t = k / fps` et garde un calque actif
-sur `start <= t < end` : on reprend ce prédicat à l'identique, sans quoi une
-keyframe tomberait entre deux instants de rendu et l'interpolateur se remettrait
-à travailler (parité exacte perdue).
+An effect or title animation emits ONE keyframe per rendered frame. The engine
+samples frame `k` at `t = k / fps` and keeps a layer active on `start <= t < end`;
+this predicate is reproduced exactly, otherwise a keyframe would fall between two
+render instants and the interpolator would have to work (exact parity lost).
 """
 
 import math
 
 
 def grille(start: float, end: float, fps: float) -> list[tuple[int, float]]:
-    """Les `(k, temps_relatif)` des frames où un calque `[start, end)` est actif.
+    """Return `(k, relative_time)` for each frame where a layer `[start, end)` is active.
 
-    `start` et `end` sont en SECONDES de scène, `fps` en images par seconde.
-    `temps_relatif` est la valeur à écrire dans `Keyframe.time` (secondes,
-    relatif au `start` du calque).
+    Args:
+        start, end: scene seconds.
+        fps: frames per second.
 
-    On écrit `k / fps - start` et NON `(k - k0) / fps` : les deux valent le même
-    réel, mais seule la première reproduit au bit l'horloge locale du moteur
-    (`t - layer.start`). Une avance de 1e-15 suffirait à faire interpoler entre
-    deux keyframes.
+    `relative_time` (seconds, relative to the layer's `start`) goes in `Keyframe.time`.
+    It is `k / fps - start`, NOT `(k - k0) / fps`: only the former matches the
+    engine's local clock (`t - layer.start`) bit for bit; a 1e-15 drift makes it
+    interpolate between keyframes.
+
+    Raises:
+        ValueError: `fps <= 0` or `end <= start`.
     """
     if fps <= 0:
         raise ValueError(f"fps doit être > 0 (images par seconde), reçu {fps!r}")

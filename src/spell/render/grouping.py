@@ -1,14 +1,9 @@
-"""Briques de SCÈNE partagées par les contrôles et la planche des groupes.
+"""Scene building blocks shared by checks and the group contact sheet.
 
-Un groupe demande, pour se MESURER comme pour se MONTRER, les mêmes deux formes
-de base : un rectangle de couleur unie (la forme la plus mesurable qui soit) et
-le calque de groupe qui l'englobe. Les écrire deux fois — une dans `checks.py`,
-une dans la planche — garantirait qu'elles divergent le jour où l'on retouche
-l'une ; on les tient donc ici, en un seul point, et les deux bancs les importent.
-
-Ce module ne mesure rien et n'affirme rien : il ne fait que CONSTRUIRE des
-calques. Un banc qui juge y ajoute ses mesures ; un banc qui montre y ajoute sa
-grille.
+A group needs, both to be MEASURED and to be SHOWN, the same two basic shapes: a
+solid-colour rectangle (the most measurable shape) and the group layer wrapping
+it. Kept in one place so the two users cannot diverge. It only BUILDS layers;
+it measures and asserts nothing.
 """
 
 from spell.scene import (
@@ -21,17 +16,17 @@ from spell.scene import (
     Transform,
 )
 
-# Texte invisible : les briques ne peignent qu'un FOND, donc les bords restent
-# nets et une mesure de barycentre ne compose avec aucune encre de police.
+# Invisible text: the blocks paint only a BACKGROUND, so edges stay sharp and a centroid
+# measurement mixes with no font ink.
 INVISIBLE = Style(fill=SolidFill(color="#000000", opacity=0.0))
 
 
 def rect(x, y, w, h, z, color, opacity=1.0, transform=None) -> Layer:
-    """Un rectangle de couleur unie — la forme la plus mesurable qui soit.
+    """Return a solid-colour rectangle layer, the most measurable shape.
 
-    L'opacité passe par le `Transform` du calque (une atténuation APRÈS coup),
-    pas par le remplissage : un fond translucide n'est pas un calque à demi
-    opaque, et confondre les deux ferait passer le contrôle central à côté.
+    Opacity goes through the layer's `Transform` (attenuation AFTER the fact), not
+    the fill: a translucent background is not a half-opaque layer, and conflating
+    them would let the central check miss.
     """
     return Layer(
         id=f"r{z}", kind="title", z=z, start=0.0, end=99.0,
@@ -48,7 +43,7 @@ def rect(x, y, w, h, z, color, opacity=1.0, transform=None) -> Layer:
 
 def groupe(children, transform=None, x=0.0, y=0.0, w=100.0, h=100.0,
            z=0, start=0.0, end=99.0) -> Layer:
-    """Un calque de groupe, ses enfants, et la boîte qui porte son pivot."""
+    """Return a group layer holding `children`, and the box that carries its pivot."""
     return Layer(
         id="groupe", kind="group", z=z, start=start, end=end,
         x=x, y=y, width=w, height=h,

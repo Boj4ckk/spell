@@ -1,21 +1,19 @@
-"""L'AUDIO d'un montage : des clips posés sur la ligne de temps, en échantillons."""
+"""A scene's AUDIO: clips placed on the timeline, in samples."""
 
 from dataclasses import dataclass
 
 
 @dataclass
 class AudioClip:
-    """Un son posé sur la ligne de temps du montage, EN ÉCHANTILLONS.
+    """A sound placed on the timeline, measured in SAMPLES.
 
-    Les bornes sont des ENTIERS d'échantillons et non des secondes : une frame
-    à 30 i/s vaut exactement 1600 échantillons à 48 kHz (48000/30, reste nul),
-    donc la conversion depuis les frames est exacte et aucune borne n'a besoin
-    d'être arrondie. Des secondes flottantes auraient réintroduit l'arrondi que
-    cette exactitude offre gratuitement.
+    Bounds are integer samples, not seconds: a frame at 30 fps is exactly 1600
+    samples at 48 kHz (48000/30, no remainder), so converting from frames is exact
+    and nothing needs rounding.
 
-    `source_start_sample` est le décalage ENTRE LES DEUX HORLOGES, comme
-    `VideoContent.source_start` pour l'image : le clip actif sur
-    [start_sample, end_sample) lit la source à partir de `source_start_sample`.
+    `source_start_sample` is the offset BETWEEN THE TWO CLOCKS, like
+    `VideoContent.source_start`: the clip active on [start_sample, end_sample) reads
+    the source from `source_start_sample`.
     """
     path: str
     start_sample: int

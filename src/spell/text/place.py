@@ -1,13 +1,10 @@
-"""Placement — empile les lignes et pose chaque run sur la sienne.
+"""Placement: stack lines and set each run on its own.
 
-Dernière couche du moteur, et la seule que le compositeur appelle : `layout()`.
-En sortie, `y = 0` est le HAUT du bloc de texte et `x = 0` son bord gauche ;
-placer ce bloc dans une boîte (alignement, auto-fit) est l'affaire de
-l'appelant, qui seul connaît la boîte.
-
-L'interligne n'est pas lu ici, il arrive en paramètre : c'est un contrat partagé
-avec la preview du front (`line-height × font-size`), et le moteur de texte n'a
-pas à connaître `config/` pour ça.
+Last engine layer and the only one the compositor calls: `layout()`. In the
+output `y = 0` is the TOP of the text block and `x = 0` its left edge; placing the
+block in a box (alignment, auto-fit) is the caller's job. Line spacing is not read
+here but passed in: it is a contract shared with the front end's preview
+(`line-height * font-size`).
 """
 
 import skia
@@ -20,26 +17,21 @@ from spell.text.wrap import WordBreak, wrap
 
 
 def _vmetrics(runs: list[Run], base: Font) -> tuple[float, float]:
-    """(ascendante, descendante) d'une ligne : le MAXIMUM sur ses runs.
+    """Return (ascent, descent) of a line: the MAXIMUM over its runs.
 
-    Une ligne qui mêle Anton et Noto Color Emoji prend la plus haute des deux
-    polices, sinon l'emoji dépasserait de son interligne. L'ascendante est
-    négative chez Skia (l'encre monte au-dessus de la baseline), d'où le `min`.
-
-    Une ligne vide n'a aucun run : elle prend les métriques de la police de
-    base, pour que sa hauteur reste celle d'une ligne de texte.
+    A line mixing Anton and Noto Color Emoji takes the taller font or the emoji would
+    overflow its spacing. Skia's ascent is negative (ink rises above the baseline),
+    hence `min`. An empty line has no run: it takes the base font's metrics.
     """
     metrics = [run.font.skia.getMetrics() for run in runs] or [base.skia.getMetrics()]
     return min(m.fAscent for m in metrics), max(m.fDescent for m in metrics)
 
 
 def _run_ink(run: Run) -> skia.Rect:
-    """La boîte d'encre d'un run, relative à l'origine de sa ligne.
+    """Return a run's ink box, relative to its line origin.
 
-    Les bornes viennent de Skia (donc de FreeType) parce que c'est lui qui
-    tracera. Les métriques de mise en page ne feraient pas l'affaire ici : on
-    mesure où les pixels tombent VRAIMENT, pour que la boîte de fond et le
-    padding des effets collent au texte.
+    Bounds come from Skia (FreeType) because it draws: layout metrics would not
+    do, as the background box and effect padding must hug where pixels REALLY fall.
     """
     ink = skia.Rect.MakeEmpty()
     for rect, x, dy in zip(
@@ -57,7 +49,7 @@ def _line_ink(runs: list[Run]) -> skia.Rect:
 
 
 def _place_runs(runs: list[Run]) -> float:
-    """Pose les runs bout à bout sur leur ligne et rend l'avance totale."""
+    """Set runs end to end on their line and return the total advance."""
     dx = 0.0
     for run in runs:
         run.dx = dx
@@ -66,10 +58,10 @@ def _place_runs(runs: list[Run]) -> float:
 
 
 def block_ink(layout: TextLayout) -> skia.Rect:
-    """L'encre de tout le bloc, lignes prises à leur position COURANTE.
+    """Return the ink of the whole block, lines taken at their CURRENT position.
 
-    À rappeler après avoir déplacé les lignes (alignement dans une boîte) :
-    l'encre d'un bloc n'a pas de sens indépendamment de là où il est posé.
+    Call again after moving lines (alignment in a box): a block's ink is meaningless
+    independent of where it sits.
     """
     ink = skia.Rect.MakeEmpty()
     for line in layout.lines:
@@ -78,13 +70,14 @@ def block_ink(layout: TextLayout) -> skia.Rect:
 
 
 def place(lines: list[list[Run]], leading: float, base: Font) -> TextLayout:
-    """Empile des lignes de runs shapés en un bloc dont le haut est `y = 0`.
+    """Stack lines of shaped runs into a block whose top is `y = 0`.
 
-    Les baselines sont régulièrement espacées de `leading` ; les métriques de la
-    fonte ne servent qu'à poser la PREMIÈRE et à mesurer la hauteur du bloc.
-    Espacer selon l'encre de chaque ligne ferait sauter l'interligne au fil des
-    lettres tapées — le `line-height` du CSS n'a pas ce défaut, et le contrat
-    partagé avec la preview le suit.
+    Args:
+        leading: baseline-to-baseline spacing, pixels.
+
+    Baselines are evenly spaced by `leading`; font metrics only place the FIRST one
+    and measure block height. Spacing by each line's ink would make leading jump as
+    letters are typed; CSS `line-height` does not.
     """
     placed: list[Line] = []
     baseline = descent = 0.0
@@ -115,10 +108,13 @@ def layout(
     leading: float,
     word_break: WordBreak = "break_word",
 ) -> TextLayout:
-    """Du texte brut au bloc mis en page — les six couches du moteur enchaînées.
+    """Return the laid-out block for raw text: the engine's six layers chained.
 
-    `max_width = math.inf` donne du « point text » : plus de césure douce, seuls
-    les `\\n` ferment une ligne, et le bloc fait la largeur de son texte.
+    Args:
+        size: font size, pixels.
+        max_width: pixels; `math.inf` gives "point text": no soft wrap, only newlines
+            close a line, and the block is as wide as its text.
+        leading: baseline-to-baseline spacing, pixels.
     """
     runs = [shape(run) for run in itemize(text, font_id, size)]
     return place(wrap(runs, max_width, word_break), leading, base_font(font_id, size))

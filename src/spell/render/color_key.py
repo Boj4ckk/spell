@@ -1,42 +1,23 @@
-"""Incrustation par couleur — le fond vert, et la correction d'un défaut mesuré.
+"""Colour keying (green screen), correcting a measured defect.
 
-    cd backend && PYTHONPATH=src uv run python -m spell.render.primitive_checks
+The filter is a per-pixel `skia.RuntimeEffect` (SkSL), compiled once per process.
 
-Le filtre vit dans un `skia.RuntimeEffect` (SkSL), compilé une fois pour le
-processus : c'est un shader par pixel, donc rien ne descend en Python et aucune
-dépendance nouvelle n'entre dans le projet.
+ffmpeg's `chromakey` compares the pixel-to-key distance, in the CHROMINANCE plane,
+to an ABSOLUTE radius. Every NEUTRAL pixel (grey, white, smoke) sits at the plane's
+centre, so its distance to the key is exactly the KEY'S SATURATION: under a medium
+green key (`0x00A000`, chroma norm 0.33) explosion smoke dies around tolerance
+0.15-0.18; under a saturated green (`0x00FF00`, norm 0.53) it survives to 0.22.
 
-CE QU'ON NE REPRODUIT PAS. `vf_chromakey` d'ffmpeg mesure la distance d'un pixel
-à la clef dans le plan de CHROMINANCE, et compare ce nombre à un rayon ABSOLU.
-Le piège est géométrique, et il ne saute aux yeux qu'une fois posé : tout pixel
-NEUTRE — un gris, un blanc, de la fumée, un reflet — est au CENTRE de ce plan.
-Sa distance à la clef vaut donc, exactement, la SATURATION DE LA CLEF.
+THE FIX: divide the distance by the key's chroma norm,
 
-Conséquence : le même réglage ne veut pas dire la même chose d'une clef à
-l'autre. Sous une clef vert moyen (`0x00A000`, chroma de norme 0,33) la fumée
-d'une explosion meurt vers 0,15–0,18 de tolérance ; sous une clef vert saturé
-(`0x00FF00`, norme 0,53) la même fumée tient jusqu'à 0,22. Le pipeline de
-production a donc dû régler ses deux constantes à l'œil, sur ses assets réels,
-et elles ne se transportent nulle part ailleurs.
+    normalized_distance = |chroma(pixel) - chroma(key)| / |chroma(key)|
 
-LA CORRECTION tient en un dénominateur. On divise la distance par la norme de la
-chroma de la clef :
+so a neutral pixel is at distance 1.0 from ANY key and thresholds are fractions of
+the key-to-neutral path.
 
-    distance_normalisée = ‖chroma(pixel) − chroma(clef)‖ / ‖chroma(clef)‖
-
-Un pixel neutre est alors à la distance 1,0 de TOUTE clef, saturée ou non — la
-norme de la clef figure au numérateur comme au dénominateur et s'annule. Les
-seuils cessent d'être des longueurs pour devenir des fractions du chemin
-clef → neutre, et le même nombre se comporte pareil sur les deux plateaux. C'est
-exactement ce que `check_cle_saturee_ou_non` éprouve.
-
-LE despill. ffmpeg ne sait traiter que deux plateaux (`vf_despill` n'accepte que
-`green` et `blue`), parce qu'il code la dominante en dur. Nous travaillons dans
-le plan de chrominance, où la dominante est une DIRECTION : la part à retirer est
-la projection de la chroma du pixel sur celle de la clef. Le despill devient donc
-générique pour n'importe quelle teinte de clef, et il se fait à LUMINANCE
-CONSTANTE — on ne touche qu'à la chrominance, donc une fumée dévertie ne
-s'assombrit pas.
+DESPILL: ffmpeg's handles only `green` and `blue`. Here the cast is a DIRECTION in
+the chrominance plane: remove the projection of the pixel's chroma onto the key's,
+for any key hue, at CONSTANT LUMINANCE (smoke does not darken).
 """
 
 import struct
@@ -46,23 +27,18 @@ import skia
 
 from spell.scene import ColorKey
 
-# La matrice de chrominance de BT.601, celle dans laquelle ffmpeg lui-même mesure
-# sa clef. Les deux lignes partagent la propriété qui fait tout fonctionner : leur
-# somme est NULLE, donc un pixel gris (R = V = B) rend (0, 0) — le neutre est
-# l'origine du plan, et c'est de cette origine que la norme de la clef se mesure.
+# BT.601 chrominance matrix, the one ffmpeg itself measures its key in. Each row sums to ZERO, so a
+# grey pixel (R = G = B) gives (0, 0): neutral is the plane's origin, from which the key's norm is measured.
 U_601 = (-0.168736, -0.331264, 0.500000)
 V_601 = (0.500000, -0.418688, -0.081312)
 
-# Sous laquelle une clef est tenue pour NEUTRE. 1/255 : une clef dont la chroma
-# ne dépasse pas le quantum d'un canal 8 bits n'a pas de direction mesurable, et
-# diviser par sa norme rendrait des seuils absurdes.
+# Below this a key counts as NEUTRAL: 1/255, the quantum of an 8-bit channel; a key with less chroma
+# has no measurable direction and dividing by its norm gives absurd thresholds.
 CHROMA_PLANCHER = 1.0 / 255.0
 
-# `main(half4)` reçoit une couleur PRÉMULTIPLIÉE — mesuré : un rouge pur à
-# alpha 0,5 arrive en `r = 0,5` et non `r = 1,0`. On dé-prémultiplie donc à
-# l'entrée et on re-prémultiplie à la sortie ; mesurer la chroma sur du
-# prémultiplié rapprocherait tout pixel translucide du neutre, et un bord
-# anti-aliasé se ferait manger.
+# `main(half4)` receives a PREMULTIPLIED colour (measured: pure red at alpha 0.5 arrives as `r = 0.5`,
+# not 1.0). Hence unpremultiply on entry and re-premultiply on exit: measuring chroma on premultiplied
+# colour would pull translucent pixels toward neutral and eat anti-aliased edges.
 SKSL = """
 uniform float4 cle;        // (u, v, ‖chroma‖, inutilisé)
 uniform float tolerance;   // fraction de ‖chroma‖ : en-dessous, c'est le fond
@@ -108,7 +84,7 @@ half4 main(half4 entree) {
 
 
 def _rgb01(color: str) -> tuple[float, float, float]:
-    """``#RRGGBB`` → trois flottants dans [0, 1]. Tolère la forme courte ``#RGB``."""
+    """Return `#RRGGBB` (or short `#RGB`) as three floats in [0, 1]."""
     digits = color.lstrip("#")
     if len(digits) == 3:
         digits = "".join(c * 2 for c in digits)
@@ -116,11 +92,9 @@ def _rgb01(color: str) -> tuple[float, float, float]:
 
 
 def chroma(color: str) -> tuple[float, float]:
-    """La chroma (u, v) d'une couleur, dans le plan où le neutre est l'origine.
+    """Return the (u, v) chroma of a colour, in the plane where neutral is the origin.
 
-    Exposée plutôt que privée : c'est la grandeur que les contrôles doivent
-    pouvoir calculer eux-mêmes pour prédire l'alpha attendu, et la recopier dans
-    la suite de contrôles serait la deuxième chance de se tromper.
+    Public so checks can predict the expected alpha without copying the formula.
     """
     rgb = _rgb01(color)
     return (
@@ -130,11 +104,10 @@ def chroma(color: str) -> tuple[float, float]:
 
 
 def distance_relative(color: str, cle: str) -> float:
-    """La distance normalisée d'une couleur à une clef — l'oracle du modèle.
+    """Return the normalized distance of `color` to the key `cle`.
 
-    Vaut 0 sur la clef elle-même et exactement 1,0 sur TOUT pixel neutre, quelle
-    que soit la saturation de la clef. C'est la seule formule du module, et le
-    shader n'en est que la traduction par pixel.
+    0 on the key itself and exactly 1.0 on ANY neutral pixel, whatever the key's
+    saturation. The shader is the per-pixel translation of this formula.
     """
     cu, cv = chroma(cle)
     pu, pv = chroma(color)
@@ -143,10 +116,7 @@ def distance_relative(color: str, cle: str) -> float:
 
 @lru_cache(maxsize=1)
 def _effet() -> skia.RuntimeEffect:
-    """Le shader compilé, UNE fois pour le processus.
-
-    Recompiler du SkSL à chaque frame coûterait plus que le filtrage lui-même.
-    """
+    """Return the compiled shader, once per process (recompiling SkSL per frame would cost more than filtering)."""
     return skia.RuntimeEffect.MakeForColorFilter(skia.String(SKSL))
 
 
@@ -154,12 +124,14 @@ def _effet() -> skia.RuntimeEffect:
 def _filtre(
     color: str, tolerance: float, softness: float, despill: float
 ) -> skia.ColorFilter:
-    """Le `ColorFilter` d'une incrustation, mémoïsé sur ses quatre réglages.
+    """Return the `ColorFilter` for one key, memoised on its four settings.
 
-    Un montage réel n'incruste qu'une poignée de clefs distinctes, mais il les
-    redemande à CHAQUE frame de chaque calque : sans mémoïsation on empaquetterait
-    les mêmes uniformes trente fois par seconde. La clé est le quadruplet, donc
-    deux calques qui partagent la clef partagent le filtre.
+    A real edit uses few distinct keys but asks for them every frame of every layer;
+    two layers sharing a key share the filter.
+
+    Raises:
+        ValueError: neutral key (chroma norm under 1/255): the key-to-neutral
+            distance used as denominator does not exist.
     """
     cu, cv = chroma(color)
     norme = (cu * cu + cv * cv) ** 0.5
@@ -169,22 +141,18 @@ def _filtre(
             "la distance clef-neutre qui sert de dénominateur aux seuils relatifs "
             "n'existe pas. Choisir une couleur saturée."
         )
-    # Empaquetage SERRÉ, vérifié par mesure : le bloc d'un `float4` suivi de
-    # trois `float` fait 28 octets, donc aucun bourrage d'alignement ne s'y
-    # glisse. Le quatrième flottant de `cle` complète le `float4` et n'est pas lu.
+    # TIGHT packing, checked by measurement: a `float4` followed by three `float` is 28 bytes, so no
+    # alignment padding slips in. The 4th float of `cle` completes the `float4` and is unread.
     uniformes = struct.pack(
         "<7f", cu, cv, norme, 0.0, tolerance, softness, despill
     )
-    # `copy=True` est OBLIGATOIRE, et son absence ne lève pas : `skia.Data(buf)`
-    # EMPRUNTE le tampon sans le copier (défaut du binding, vérifié dans sa
-    # signature). Le `bytes` local serait donc libéré à la sortie de la fonction
-    # alors que le filtre, lui, survit dans le cache — et le shader lirait de la
-    # mémoire morte. Mesuré avant correction : TOUS les uniformes rendaient zéro,
-    # donc toute couverture tombait à zéro et l'incrustation effaçait l'image
-    # entière, sans un mot.
+    # `copy=True` is REQUIRED and its absence does not raise: `skia.Data(buf)` BORROWS the buffer (binding
+    # default). The local `bytes` would be freed on return while the cached filter survives, and the shader
+    # would read dead memory. Measured before the fix: ALL uniforms read zero, coverage fell to zero and the
+    # key silently erased the whole image.
     return _effet().makeColorFilter(skia.Data(uniformes, copy=True))
 
 
 def color_filter(key: ColorKey) -> skia.ColorFilter:
-    """Le filtre Skia d'un `ColorKey` du modèle — la seule porte du module."""
+    """Return the Skia filter of a `ColorKey`; the module's only entry point."""
     return _filtre(key.color, key.tolerance, key.softness, key.despill)
