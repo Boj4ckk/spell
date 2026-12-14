@@ -30,3 +30,14 @@ line-length = 120
 "src/spell/**" = ["B905"]
 # `l` : nom court d'une compréhension de trois mots, repris tel quel.
 "src/spell/render/resolver.py" = ["E741"]
+# Les oracles sont PORTÉS mot pour mot : B905 (zip de longueurs égales par
+# construction) et E731 (lambda nommée locale) y restent tels que la source les écrit.
+"tests/oracles/*" = ["B905", "E731"]
+
+[dependency-groups]
+# Pillow : vérité INDÉPENDANTE de `test_image.py` (le décodeur ne peut pas se
+# juger lui-même) ; il reste hors des dépendances du cœur.
+dev = ["pytest>=8", "Pillow"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

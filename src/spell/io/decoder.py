@@ -83,7 +83,7 @@ BYTES_PER_PIXEL = 4
 # proportionnel au creux qui sépare cette image-clé de la cible — et c'est
 # l'index, seul, qui sait où sont les images-clés.
 #
-# Mesuré sur `wile3d_5/source.mp4` (H.264 1080p, 30 i/s, images-clés tous les
+# Mesuré sur un H.264 1080p (30 i/s, images-clés tous les
 # 250 frames), médianes de 5 passes après rodage :
 #
 #   rejet par le TUBE        25/50/100/200 frames → 121/212/396/771 ms
@@ -210,7 +210,7 @@ def _sonde(path: str) -> dict:
 
     Le balayage des paquets et la lecture de l'en-tête tiennent dans UN seul
     ffprobe : deux processus paieraient deux démarrages pour une lecture qui,
-    elle, est quasi gratuite. Mesuré sur `wile3d_5/source.mp4` (46 s, 1380
+    elle, est quasi gratuite. Mesuré sur un H.264 1080p (46 s, 1380
     images) : 0,067 s. La même table obtenue en DÉCODANT les images coûterait
     7,4 s, soit 114 fois plus — `-show_entries packet=…` démultiplexe, il lit
     les en-têtes de paquets et jamais leur contenu.
