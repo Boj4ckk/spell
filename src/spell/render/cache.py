@@ -23,7 +23,7 @@ from collections import OrderedDict
 from dataclasses import fields, is_dataclass
 from typing import Dict, Optional, Tuple
 
-from spell.io.decoder import decodeur_image
+from spell.io.decoder import image_decoder
 from spell.render.rasterizer import (
     _active_span,
     _caret_state,
@@ -64,11 +64,11 @@ def _freeze(value):
     """
     if is_dataclass(value) and not isinstance(value, type):
         return (type(value).__name__, tuple(
-            (champ.name, _freeze(getattr(value, champ.name)))
-            for champ in fields(value)
+            (field.name, _freeze(getattr(value, field.name)))
+            for field in fields(value)
         ))
     if isinstance(value, dict):
-        return ("dict", tuple((cle, _freeze(valeur)) for cle, valeur in sorted(value.items())))
+        return ("dict", tuple((dict_key, _freeze(dict_value)) for dict_key, dict_value in sorted(value.items())))
     if isinstance(value, (list, tuple)):
         return tuple(_freeze(item) for item in value)
     return value
@@ -98,18 +98,18 @@ def _classify(layer: Layer) -> str:
     """
     content = layer.content
     if isinstance(content, ImageContent):
-        return "image_anime" if decodeur_image(content.path).animee else "image_fixe"
+        return "image_animated" if image_decoder(content.path).animated else "image_static"
     if isinstance(content, VideoContent):
         return "video"
     if isinstance(content, GroupContent):
-        return "groupe"
+        return "group"
     if isinstance(content, SolidContent):
-        return "aplat"
+        return "solid"
     if content.animators:
-        return "title_anime"
+        return "title_animated"
     if content.words and content.active_style is not None:
         return "title_karaoke"
-    return "title_fige"
+    return "title_static"
 
 
 def _token(
@@ -143,7 +143,7 @@ def _token(
         # always 0, so the key never moves and every frame hits.
         return (
             _freeze(content),
-            decodeur_image(content.path).index_for(t - layer.start, content.loop),
+            image_decoder(content.path).index_for(t - layer.start, content.loop),
             _geometry(scene_w, scene_h, scale, layer),
         )
     if isinstance(content, (VideoContent, GroupContent)):

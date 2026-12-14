@@ -14,7 +14,7 @@ from typing import Callable, Optional
 import skia
 
 from spell.contracts import typography as title_contract
-from spell.io.decoder import decodeur, decodeur_image
+from spell.io.decoder import image_decoder, video_decoder
 from spell.render import text_range
 from spell.render.animation import apply_tracks
 from spell.render.easing import ease_range
@@ -596,13 +596,13 @@ def _required_pad(
     if content.caret:
         # The caret sits at the end of the line, so outside the box once the text fills it: without this margin
         # it would be clipped just as it reaches the edge. The WHOLE band it sweeps is bounded (see
-        # `_caret_bande`) so the surface size does not depend on the rendered instant.
-        bande = _caret_bande(layout, content.caret, font_px)
-        bounds.join(_styled_bound(content.caret.style, bande, box_w, box_h, scene_h))
-    return _pad_pour(bounds, box_w, box_h)
+        # `_caret_band`) so the surface size does not depend on the rendered instant.
+        band = _caret_band(layout, content.caret, font_px)
+        bounds.join(_styled_bound(content.caret.style, band, box_w, box_h, scene_h))
+    return _pad_for(bounds, box_w, box_h)
 
 
-def _pad_pour(bounds: skia.Rect, box_w: int, box_h: int) -> int:
+def _pad_for(bounds: skia.Rect, box_w: int, box_h: int) -> int:
     """Return the overflow, in whole pixels, by which the surface must grow on each side.
 
     Shared by title and solid: two copies of the rounding would drift by a pixel
@@ -631,16 +631,16 @@ def _track_range(track: list[Keyframe]) -> tuple[float, float]:
     values alone. Outside the range the value is held, which extreme keyframes cover.
     """
     keyframes = sorted(track, key=lambda k: k.time)
-    bas = haut = keyframes[0].value
-    for gauche, droite in zip(keyframes, keyframes[1:]):
-        bas = min(bas, gauche.value, droite.value)
-        haut = max(haut, gauche.value, droite.value)
-        if gauche.easing == 'hold':
+    low = high = keyframes[0].value
+    for left, right in zip(keyframes, keyframes[1:]):
+        low = min(low, left.value, right.value)
+        high = max(high, left.value, right.value)
+        if left.easing == 'hold':
             continue
-        for fraction in ease_range(gauche.easing):
-            valeur = gauche.value + (droite.value - gauche.value) * fraction
-            bas, haut = min(bas, valeur), max(haut, valeur)
-    return bas, haut
+        for fraction in ease_range(left.easing):
+            value = left.value + (right.value - left.value) * fraction
+            low, high = min(low, value), max(high, value)
+    return low, high
 
 
 def _span(animators: list[TextAnimator], prop: str) -> tuple[float, float]:
@@ -649,13 +649,13 @@ def _span(animators: list[TextAnimator], prop: str) -> tuple[float, float]:
     Animators compose: translations add, rotations too, so the sum of bounds bounds
     the composition. An absent track contributes nothing.
     """
-    bas = haut = 0.0
+    low = high = 0.0
     for animator in animators:
         track = animator.tracks.get(prop)
         if track:
-            piste_bas, piste_haut = _track_range(track)
-            bas, haut = bas + piste_bas, haut + piste_haut
-    return bas, haut
+            track_low, track_high = _track_range(track)
+            low, high = low + track_low, high + track_high
+    return low, high
 
 
 def _scale_extreme(animators: list[TextAnimator], prop: str) -> float:
@@ -664,43 +664,43 @@ def _scale_extreme(animators: list[TextAnimator], prop: str) -> float:
     Scales MULTIPLY when composing: take the product of maxima, never under 1 (a
     reduction does not dilate ink, the margin need not shrink).
     """
-    facteur = 1.0
+    factor = 1.0
     for animator in animators:
         track = animator.tracks.get(prop)
         if track:
-            bas, haut = _track_range(track)
-            facteur *= max(1.0, abs(bas), abs(haut))
-    return facteur
+            low, high = _track_range(track)
+            factor *= max(1.0, abs(low), abs(high))
+    return factor
 
 
-def _rotated_half(hw: float, hh: float, bas: float, haut: float) -> tuple[float, float]:
-    """Return the half width and half height of ink rotated over `[bas, haut]` degrees.
+def _rotated_half(hw: float, hh: float, low: float, high: float) -> tuple[float, float]:
+    """Return the half width and half height of ink rotated over `[low, high]` degrees.
 
     A `2hw x 2hh` rectangle rotated by theta spans `|cos t| hw + |sin t| hh` in width
     (symmetric in height). Over an angle range the maximum is at a bound or at the
     critical angle `atan(hh/hw)` (mod 180): those candidates are evaluated, no sampling.
     """
-    if bas > haut:
-        bas, haut = haut, bas
-    if haut - bas >= 90.0:
+    if low > high:
+        low, high = high, low
+    if high - low >= 90.0:
         # The range covers a half turn: the half diagonal bounds both axes.
-        diagonale = math.hypot(hw, hh)
-        return diagonale, diagonale
-    candidats = [bas, haut]
-    for critique in (math.degrees(math.atan2(hh, hw)), math.degrees(math.atan2(hw, hh))):
-        saut = math.floor((bas - critique) / 180.0)
-        for angle in (critique + saut * 180.0, critique + (saut + 1) * 180.0):
-            if bas <= angle <= haut:
-                candidats.append(angle)
-    largeurs = [
+        diagonal = math.hypot(hw, hh)
+        return diagonal, diagonal
+    candidates = [low, high]
+    for critical_angle in (math.degrees(math.atan2(hh, hw)), math.degrees(math.atan2(hw, hh))):
+        half_turns = math.floor((low - critical_angle) / 180.0)
+        for angle in (critical_angle + half_turns * 180.0, critical_angle + (half_turns + 1) * 180.0):
+            if low <= angle <= high:
+                candidates.append(angle)
+    widths = [
         abs(math.cos(math.radians(a))) * hw + abs(math.sin(math.radians(a))) * hh
-        for a in candidats
+        for a in candidates
     ]
-    hauteurs = [
+    heights = [
         abs(math.sin(math.radians(a))) * hw + abs(math.cos(math.radians(a))) * hh
-        for a in candidats
+        for a in candidates
     ]
-    return max(largeurs), max(hauteurs)
+    return max(widths), max(heights)
 
 
 def _anim_bound(ink: skia.Rect, animators: list[TextAnimator]) -> skia.Rect:
@@ -710,18 +710,18 @@ def _anim_bound(ink: skia.Rect, animators: list[TextAnimator]) -> skia.Rect:
     ink at ALL values over the duration, curve overshoot included.
     """
     cx, cy = ink.centerX(), ink.centerY()
-    demi_largeur, demi_hauteur = _rotated_half(
+    half_width, half_height = _rotated_half(
         ink.width() / 2 * _scale_extreme(animators, "scale_x"),
         ink.height() / 2 * _scale_extreme(animators, "scale_y"),
         *_span(animators, "rotation"),
     )
-    dx_bas, dx_haut = _span(animators, "dx")
-    dy_bas, dy_haut = _span(animators, "dy")
+    dx_low, dx_high = _span(animators, "dx")
+    dy_low, dy_high = _span(animators, "dy")
     return skia.Rect.MakeLTRB(
-        cx - demi_largeur + min(dx_bas, 0.0),
-        cy - demi_hauteur + min(dy_bas, 0.0),
-        cx + demi_largeur + max(dx_haut, 0.0),
-        cy + demi_hauteur + max(dy_haut, 0.0),
+        cx - half_width + min(dx_low, 0.0),
+        cy - half_height + min(dy_low, 0.0),
+        cx + half_width + max(dx_high, 0.0),
+        cy + half_height + max(dy_high, 0.0),
     )
 
 
@@ -747,24 +747,24 @@ def _inks(layout: TextLayout, mode: str) -> list[skia.Rect]:
     return [line.ink.makeOffset(line.x, line.baseline) for line in layout.lines]
 
 
-def _dernier_mot(text: str) -> Optional[tuple[int, int]]:
+def _last_word(text: str) -> Optional[tuple[int, int]]:
     """Return the `(start, end)` CHARACTER span of the last word of `text`, or None.
 
     Cut on the TEXT, not the layout: the last word stays itself whether alone or after a wrap.
     """
-    dernier = None
-    for rencontre in re.finditer(r"\S+", text):
-        dernier = rencontre
-    return (dernier.start(), dernier.end()) if dernier else None
+    last = None
+    for word_match in re.finditer(r"\S+", text):
+        last = word_match
+    return (last.start(), last.end()) if last else None
 
 
-def _queue_ink(layout: TextLayout, text: str) -> skia.Rect:
+def _tail_ink(layout: TextLayout, text: str) -> skia.Rect:
     """Return the ink of the LAST word of `text`, in box coordinates.
 
     Same ink formula as `_ink_center`, as a rectangle instead of a centre: the `word`
     pill hugs it. Empty when the last word has no glyph (text of spaces).
     """
-    span = _dernier_mot(text)
+    span = _last_word(text)
     ink = skia.Rect.MakeEmpty()
     if span is None:
         return ink
@@ -792,7 +792,7 @@ def _background_rects(
         return [skia.Rect.MakeWH(box_w, box_h)]
     pad_x, pad_y = background.pad_x * font_px, background.pad_y * font_px
     if background.mode == "word":
-        ink = _queue_ink(layout, content.text)
+        ink = _tail_ink(layout, content.text)
         return [] if ink.isEmpty() else [_grow(ink, pad_x, pad_y)]
     return [
         _grow(ink, pad_x, pad_y)
@@ -897,8 +897,8 @@ def _rasterize_title(
     if content.caret:
         # AFTER the text, hence on top: a cursor sits above what it writes, and a full block must be able to
         # cover the coming character.
-        unite, transform = _caret_state(content, elapsed)
-        x, baseline = _caret_ancre(layout, content.text, content.caret, unite)
+        units_crossed, transform = _caret_state(content, elapsed)
+        x, baseline = _caret_anchor(layout, content.text, content.caret, units_crossed)
         _paint_styled(
             content.caret.style,
             _caret_draw(
@@ -920,14 +920,14 @@ def _rasterize_title(
 # and lives in `text_range`; here it is only translated to pixels, since only this module knows glyphs.
 
 
-def _caret_ancre(layout: TextLayout, text: str, caret, unite: int):
+def _caret_anchor(layout: TextLayout, text: str, caret, units_crossed: int):
     """Return the `(x, baseline)` of the boundary, in box coordinates.
 
     Uses the pen position of the FIRST glyph whose source character reaches the
     boundary (strict equality would fail inside a ligature or grapheme cluster). With
     none, the caret is AFTER the last glyph: the last line's advance.
     """
-    ch = text_range.caret_char(text, caret.unit, unite)
+    ch = text_range.caret_char(text, caret.unit, units_crossed)
     if ch is not None:
         for line in layout.lines:
             for run in line.runs:
@@ -936,8 +936,8 @@ def _caret_ancre(layout: TextLayout, text: str, caret, unite: int):
                         return line.x + run.dx + px, line.baseline
     if not layout.lines:
         return 0.0, 0.0
-    derniere = layout.lines[-1]
-    return derniere.x + derniere.width, derniere.baseline
+    last_line = layout.lines[-1]
+    return last_line.x + last_line.width, last_line.baseline
 
 
 def _caret_rect(x: float, baseline: float, caret, font_px: float) -> skia.Rect:
@@ -948,8 +948,8 @@ def _caret_rect(x: float, baseline: float, caret, font_px: float) -> skia.Rect:
     centred caret would overlap the text already placed. `caret.width`/`height` are
     in EM of the font.
     """
-    hauteur = caret.height * font_px
-    return skia.Rect.MakeXYWH(x, baseline - hauteur, caret.width * font_px, hauteur)
+    height = caret.height * font_px
+    return skia.Rect.MakeXYWH(x, baseline - height, caret.width * font_px, height)
 
 
 def _caret_draw(canvas: skia.Canvas, rect: skia.Rect, transform) -> Draw:
@@ -990,20 +990,20 @@ def _caret_state(content: TitleContent, elapsed: float):
     )
 
 
-def _caret_bande(layout: TextLayout, caret, font_px: float) -> skia.Rect:
+def _caret_band(layout: TextLayout, caret, font_px: float) -> skia.Rect:
     """Return ALL positions the caret can take, united in one rectangle.
 
     Surface overflow must be STABLE over time: computed from the instant's caret it
     would change every frame. The BAND swept (each line's origin to its advance, plus
     stroke width) depends on layout only.
     """
-    bande = skia.Rect.MakeEmpty()
+    band = skia.Rect.MakeEmpty()
     for line in layout.lines:
-        bande.join(
+        band.join(
             _caret_rect(line.x + line.width, line.baseline, caret, font_px)
         )
-        bande.join(_caret_rect(line.x, line.baseline, caret, font_px))
-    return bande
+        band.join(_caret_rect(line.x, line.baseline, caret, font_px))
+    return band
 
 
 # ── solid ──
@@ -1016,7 +1016,7 @@ def _rasterize_solid(content, box_w: int, box_h: int, scene_h: int) -> Raster:
     `_paint_styled`, the same effect pipeline as text and title background.
     """
     rect = skia.Rect.MakeWH(box_w, box_h)
-    pad = _pad_pour(
+    pad = _pad_for(
         _styled_bound(content.style, rect, box_w, box_h, scene_h),
         box_w, box_h,
     )
@@ -1055,7 +1055,7 @@ def _rasterize_solid(content, box_w: int, box_h: int, scene_h: int) -> Raster:
 SAMPLING_VIDEO = skia.SamplingOptions(skia.FilterMode.kLinear)
 
 
-def _cadre_centre(
+def _centered_rect(
     aspect_w: float, aspect_h: float, box_w: float, box_h: float
 ) -> skia.Rect:
     """Return the largest `aspect_w:aspect_h` rectangle centred in the box.
@@ -1064,14 +1064,14 @@ def _cadre_centre(
     `cover` shrinks the SOURCE to the box ratio (crops); `contain` shrinks the
     DESTINATION to the source ratio (leaves bars).
     """
-    facteur = min(box_w / aspect_w, box_h / aspect_h)
-    largeur, hauteur = aspect_w * facteur, aspect_h * facteur
+    factor = min(box_w / aspect_w, box_h / aspect_h)
+    width, height = aspect_w * factor, aspect_h * factor
     return skia.Rect.MakeXYWH(
-        (box_w - largeur) / 2, (box_h - hauteur) / 2, largeur, hauteur
+        (box_w - width) / 2, (box_h - height) / 2, width, height
     )
 
 
-def _cadrage(
+def _fit_rects(
     fit: str, region: skia.Rect, box_w: int, box_h: int
 ) -> tuple[skia.Rect, skia.Rect]:
     """Return `(rect READ in the source, rect PAINTED in the box)`.
@@ -1084,19 +1084,19 @@ def _cadrage(
     Raises:
         NotImplementedError: `fit` not `cover` | `contain` | `stretch`.
     """
-    larg, haut = region.width(), region.height()
-    boite = skia.Rect.MakeWH(box_w, box_h)
+    region_w, region_h = region.width(), region.height()
+    box_rect = skia.Rect.MakeWH(box_w, box_h)
     if fit == "cover":
         # The largest frame at the BOX ratio placed INSIDE the zone, shifted by the zone's origin: that
         # offset is what is missing when the zone does not start at (0, 0).
-        crop = _cadre_centre(box_w, box_h, larg, haut)
+        crop = _centered_rect(box_w, box_h, region_w, region_h)
         crop.offset(region.left(), region.top())
-        return crop, boite
+        return crop, box_rect
     if fit == "contain":
-        return region, _cadre_centre(larg, haut, box_w, box_h)
+        return region, _centered_rect(region_w, region_h, box_w, box_h)
     if fit == "stretch":
-        return region, boite
-    raise NotImplementedError(f"fit non géré: {fit}")
+        return region, box_rect
+    raise NotImplementedError(f"unsupported fit: {fit}")
 
 
 def _source_region(content: VideoContent, image: skia.Image) -> skia.Rect:
@@ -1117,7 +1117,7 @@ def _source_region(content: VideoContent, image: skia.Image) -> skia.Rect:
     )
 
 
-def _pose_directe(image: skia.Image, src: skia.Rect, box_w: int, box_h: int) -> bool:
+def _is_one_to_one(image: skia.Image, src: skia.Rect, box_w: int, box_h: int) -> bool:
     """Return True when the box is the source, pixel for pixel.
 
     The decoded image is then returned AS IS, without an intermediate surface: a
@@ -1132,7 +1132,7 @@ def _pose_directe(image: skia.Image, src: skia.Rect, box_w: int, box_h: int) -> 
     )
 
 
-def _ajuste(
+def _fit_image(
     image: skia.Image,
     region: skia.Rect,
     fit: str,
@@ -1146,9 +1146,9 @@ def _ajuste(
     and COINCIDE after (fit, circular cut, direct placement); sharing this body
     guarantees they never diverge on geometry.
     """
-    src, dst = _cadrage(fit, region, box_w, box_h)
-    rond = shape == "circle"
-    if not rond and _pose_directe(image, src, box_w, box_h):
+    src, dst = _fit_rects(fit, region, box_w, box_h)
+    is_circle = shape == "circle"
+    if not is_circle and _is_one_to_one(image, src, box_w, box_h):
         return Raster(image, 0, 0)
 
     surface = skia.Surface(box_w, box_h)
@@ -1156,17 +1156,17 @@ def _ajuste(
     # Transparent, not black: in `contain` the bars are not image, and the composite decides what shows
     # through them.
     canvas.clear(skia.Color4f.kTransparent)
-    if rond:
+    if is_circle:
         # Floating camera or round sticker: the ellipse inscribed in the box. The path is set BEFORE drawing:
         # clipping afterwards removes nothing and the full corners would cover the backdrop under a square
         # pill. The mask cuts the CONTENT, which is why direct placement is waived (it returns the decoded
         # image with no surface to hold the path).
-        chemin = skia.Path()
-        chemin.addOval(skia.Rect.MakeWH(box_w, box_h))
+        path = skia.Path()
+        path.addOval(skia.Rect.MakeWH(box_w, box_h))
         canvas.save()
-        canvas.clipPath(chemin, True)
+        canvas.clipPath(path, True)
     canvas.drawImageRect(image, src, dst, SAMPLING_VIDEO)
-    if rond:
+    if is_circle:
         canvas.restore()
     return Raster(surface.makeImageSnapshot(), 0, 0)
 
@@ -1179,11 +1179,11 @@ def _rasterize_video(
     A layer active since `layer_start` shows the source at `source_start + (t -
     layer_start)`; raw `t` is right only while the edit starts at zero.
     """
-    image = decodeur(content.path).image_at(
+    image = video_decoder(content.path).image_at(
         content.source_start + (t - layer_start)
     )
     region = _source_region(content, image)
-    return _ajuste(image, region, content.fit, content.shape, box_w, box_h)
+    return _fit_image(image, region, content.fit, content.shape, box_w, box_h)
 
 
 def _rasterize_image(
@@ -1196,10 +1196,10 @@ def _rasterize_image(
     (`loop`) or freezing it (`hold`). The region read is the WHOLE image (an image
     has no `source_zone`).
     """
-    decodeur_image_ouvert = decodeur_image(content.path)
-    image = decodeur_image_ouvert.image_for(t - layer_start, content.loop)
+    open_image_decoder = image_decoder(content.path)
+    image = open_image_decoder.image_for(t - layer_start, content.loop)
     region = skia.Rect.MakeWH(image.width(), image.height())
-    return _ajuste(image, region, content.fit, content.shape, box_w, box_h)
+    return _fit_image(image, region, content.fit, content.shape, box_w, box_h)
 
 
 def rasterize(
@@ -1232,7 +1232,7 @@ def rasterize(
     elif isinstance(layer.content, SolidContent):
         raster = _rasterize_solid(layer.content, box_w, box_h, scene_h)
     else:
-        raise NotImplementedError(f"kind non géré: {layer.kind}")
+        raise NotImplementedError(f"unsupported kind: {layer.kind}")
 
     # The composite cannot guess the density: stamp it, and the composite divides it back so on-screen
     # size does not depend on `scale`.

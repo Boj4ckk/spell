@@ -40,11 +40,11 @@ class FontRegistry:
     def _resolve_path(self, font_id: str) -> Path | None:
         filename = self._entries.get(font_id)
         if not filename:
-            logger.warning("[FONT-REGISTRY] police inconnue %r", font_id)
+            logger.warning("[FONT-REGISTRY] unknown font %r", font_id)
             return None
         path = self._ttf_dir / filename
         if not path.exists():
-            logger.warning("[FONT-REGISTRY] TTF introuvable : %s", path)
+            logger.warning("[FONT-REGISTRY] TTF not found: %s", path)
             return None
         return path
 
@@ -85,12 +85,12 @@ def get_font_path(font_id: str) -> str | None:
     global _cache
     d = _fonts_dir()
     if d is None:
-        logger.warning("[FONT-REGISTRY] aucun dossier de polices (%s / set_fonts_dir)", ENV_FONTS_DIR)
+        logger.warning("[FONT-REGISTRY] no fonts folder (%s / set_fonts_dir)", ENV_FONTS_DIR)
         return None
     if _cache is None or _cache[0] != d:
         try:
             _cache = (d, FontRegistry(d))
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            logger.warning("[FONT-REGISTRY] dossier inutilisable %s : %s", d, exc)
+            logger.warning("[FONT-REGISTRY] unusable folder %s: %s", d, exc)
             return None
     return _cache[1].get_font_path(font_id)

@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-necessite_polices = pytest.mark.skipif(
+needs_fonts = pytest.mark.skipif(
     not os.environ.get("SPELL_FONTS_DIR"),
-    reason="SPELL_FONTS_DIR absent : exporter le dossier de polices pour éprouver le rendu du texte",
+    reason="SPELL_FONTS_DIR is not set: export the fonts folder to exercise text rendering",
 )

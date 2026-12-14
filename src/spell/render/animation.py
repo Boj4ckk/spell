@@ -61,13 +61,13 @@ def _value_at(track: list[Keyframe], t: float) -> float:
     return _eased(kfs[index], kfs[index + 1], t)
 
 
-def _eased(gauche: Keyframe, droite: Keyframe, t: float) -> float:
+def _eased(left: Keyframe, right: Keyframe, t: float) -> float:
     """Return the value between two neighbouring keyframes, easing read from the LEFT one.
 
     `hold` keeps the left value until the right keyframe, then jumps. The caller
-    guarantees `droite.time > gauche.time`, so the division is defined.
+    guarantees `right.time > left.time`, so the division is defined.
     """
-    if gauche.easing == 'hold':
-        return gauche.value
-    avancee = (t - gauche.time) / (droite.time - gauche.time)
-    return gauche.value + (droite.value - gauche.value) * ease(gauche.easing, avancee)
+    if left.easing == 'hold':
+        return left.value
+    progress = (t - left.time) / (right.time - left.time)
+    return left.value + (right.value - left.value) * ease(left.easing, progress)

@@ -13,7 +13,7 @@ chercher. Un composite qui vaut 128 au lieu de 192 dit « mode de fusion
 remplacé » ; un gris qui meurt sous une clef et survit sous l'autre dit « seuil
 redevenu absolu » ; un caret à la colonne 0 dit « frontière jamais calculée ».
 
-Le contrôle le plus dur est `test_fusion_arithmetique` : il ne juge rien, il
+Le contrôle le plus dur est `test_blend_arithmetic` : il ne juge rien, il
 VÉRIFIE UNE ÉGALITÉ. `multiply(a, b) = a·b`, `screen(a, b) = 1 − (1−a)(1−b)`,
 `plus(a, b) = min(1, a+b)` sont des formules, pas des avis — et elles tiennent au
 niveau de quantification près, parce que Skia compose en RGB encodé en gamma
@@ -47,7 +47,7 @@ from spell.scene import (
 )
 from spell.scene.layer import Blend
 from spell.text.place import layout as text_layout
-from tests.polices import necessite_polices
+from tests.font_guard import needs_fonts
 
 WIDTH, HEIGHT = 540, 960
 FPS = 30.0
@@ -62,9 +62,9 @@ TOLERANCE = 1
 # La tolérance d'un DÉGRADÉ, plus large : ses extrémités sont interpolées et
 # anti-aliasées sur le bord de la forme, donc le premier pixel n'est jamais tout
 # à fait la couleur déclarée.
-TOLERANCE_DEGRADE = 3
+GRADIENT_TOLERANCE = 3
 
-POLICE = "anton"
+FONT_ID = "anton"
 
 
 # ── briques de mesure ───────────────────────────────────────────────────────
@@ -77,23 +77,23 @@ def _pixels(image: skia.Image) -> np.ndarray:
     retourne donc les trois premiers canaux, sinon tout contrôle sur une couleur
     asymétrique en rouge/bleu jugerait l'inverse de ce qu'il croit.
     """
-    octets = np.frombuffer(image.tobytes(), np.uint8).reshape(
+    raw_bytes = np.frombuffer(image.tobytes(), np.uint8).reshape(
         image.height(), image.width(), 4
     )
-    return octets[:, :, [2, 1, 0]]
+    return raw_bytes[:, :, [2, 1, 0]]
 
 
-def _en(image: skia.Image, x: int, y: int) -> tuple[int, int, int]:
+def _at(image: skia.Image, x: int, y: int) -> tuple[int, int, int]:
     """La couleur (R, V, B) d'UN pixel — le témoin d'une égalité arithmétique."""
     return tuple(int(v) for v in _pixels(image)[y, x])
 
 
-def _rgb(hexa: str) -> tuple[int, int, int]:
-    d = hexa.lstrip("#")
+def _rgb(hex_color: str) -> tuple[int, int, int]:
+    d = hex_color.lstrip("#")
     return tuple(int(d[i:i + 2], 16) for i in (0, 2, 4))
 
 
-def _ecart(a, b) -> int:
+def _max_diff(a, b) -> int:
     return max(abs(int(x) - int(y)) for x, y in zip(a, b))
 
 
@@ -103,9 +103,9 @@ def _scene(layers: list[Layer], duration: float = 1.0) -> Scene:
     )
 
 
-def _aplat(
-    identifiant: str, z: int, couleur: str, x: float, y: float,
-    w: float, h: float, **reglages,
+def _solid_layer(
+    layer_id: str, z: int, color: str, x: float, y: float,
+    w: float, h: float, **settings,
 ) -> Layer:
     """Un calque d'aplat uni — la brique de tous les contrôles de fusion.
 
@@ -115,14 +115,14 @@ def _aplat(
     contrôle du mode de fusion sur tout le chemin du texte.
     """
     return Layer(
-        id=identifiant, kind="solid", z=z, start=0.0, end=99.0,
+        id=layer_id, kind="solid", z=z, start=0.0, end=99.0,
         x=x, y=y, width=w, height=h,
-        content=SolidContent(style=Style(fill=SolidFill(color=couleur))),
-        **reglages,
+        content=SolidContent(style=Style(fill=SolidFill(color=color))),
+        **settings,
     )
 
 
-def _duo(fond: str, dessus: str, blend: str) -> skia.Image:
+def _pair(backdrop: str, top: str, blend: str) -> skia.Image:
     """Deux aplats pleine boîte, le second fusionné sur le premier.
 
     Pleine boîte et non plein cadre : la boîte laisse une marge de fond nu
@@ -131,16 +131,16 @@ def _duo(fond: str, dessus: str, blend: str) -> skia.Image:
     """
     return render_frame(
         _scene([
-            _aplat("fond", 0, fond, 0.0, 0.0, 100.0, 100.0),
-            _aplat("dessus", 1, dessus, 20.0, 20.0, 60.0, 60.0, blend=blend),
+            _solid_layer("backdrop", 0, backdrop, 0.0, 0.0, 100.0, 100.0),
+            _solid_layer("upper", 1, top, 20.0, 20.0, 60.0, 60.0, blend=blend),
         ]),
         0.0,
     )
 
 
 # Le centre de la zone composée, et un point de fond nu — en pixels.
-CENTRE = (WIDTH // 2, HEIGHT // 2)
-HORS = (WIDTH // 20, HEIGHT // 20)
+CENTER = (WIDTH // 2, HEIGHT // 2)
+OFF_CENTER = (WIDTH // 20, HEIGHT // 20)
 
 
 # ── 1. la fusion : une égalité arithmétique ─────────────────────────────────
@@ -154,7 +154,7 @@ def _separable(mode: str, a: float, b: float) -> float:
     confondre est l'erreur classique — invisible tant qu'on ne teste qu'avec
     `a == b`, ce que les couleurs de cette suite évitent donc soigneusement.
     """
-    formules = {
+    formulas = {
         'multiply': lambda: a * b,
         'screen': lambda: 1 - (1 - a) * (1 - b),
         'plus': lambda: min(1.0, a + b),
@@ -169,49 +169,49 @@ def _separable(mode: str, a: float, b: float) -> float:
         'color-dodge': lambda: 1.0 if b >= 1.0 else min(1.0, a / (1 - b)),
         'color-burn': lambda: 0.0 if b <= 0.0 else 1 - min(1.0, (1 - a) / b),
     }
-    return formules[mode]()
+    return formulas[mode]()
 
 
-def _compose_attendu(mode: str, fond: str, dessus: str) -> tuple[int, int, int]:
+def _expected_composite(mode: str, backdrop: str, top: str) -> tuple[int, int, int]:
     """La couleur composée PRÉDITE, canal par canal, en 8 bits."""
     return tuple(
         round(255 * _separable(mode, f / 255, d / 255))
-        for f, d in zip(_rgb(fond), _rgb(dessus))
+        for f, d in zip(_rgb(backdrop), _rgb(top))
     )
 
 
 # Deux couleurs franchement ASYMÉTRIQUES, et distinctes sur les trois canaux.
 # `a == b` rendrait `multiply`, `darken` et `color-burn` indiscernables de
 # plusieurs voisins, et une couleur grise laisserait passer une inversion R↔B.
-FOND_ESSAI = "#4080C0"
-DESSUS_ESSAI = "#C06020"
+BACKDROP_TRIAL = "#4080C0"
+TOP_TRIAL = "#C06020"
 
 
-def test_fusion_arithmetique() -> None:
+def test_blend_arithmetic() -> None:
     """Le composite DOIT valoir la formule — au niveau de quantification près.
 
     C'est le meilleur oracle des quatre primitives : il ne dépend d'aucun
     jugement, d'aucune image de référence et d'aucun seuil choisi. Les onze
     modes séparables dont la formule est close y passent ; les trois autres
     (`soft-light` et les quatre non séparables) ont des formules à cas que
-    `test_fusion_catalogue` couvre autrement.
+    `test_blend_catalog` couvre autrement.
     """
     for mode in (
         'multiply', 'screen', 'plus', 'darken', 'lighten',
         'difference', 'exclusion', 'overlay', 'hard-light',
         'color-dodge', 'color-burn',
     ):
-        attendu = _compose_attendu(mode, FOND_ESSAI, DESSUS_ESSAI)
-        obtenu = _en(_duo(FOND_ESSAI, DESSUS_ESSAI, mode), *CENTRE)
-        print(f"  {mode:<12} attendu {attendu}  obtenu {obtenu}")
-        assert _ecart(attendu, obtenu) <= TOLERANCE, (
-            f"{mode} : le composite vaut {obtenu} au lieu de {attendu} — "
+        expected = _expected_composite(mode, BACKDROP_TRIAL, TOP_TRIAL)
+        actual = _at(_pair(BACKDROP_TRIAL, TOP_TRIAL, mode), *CENTER)
+        print(f"  {mode:<12} attendu {expected}  obtenu {actual}")
+        assert _max_diff(expected, actual) <= TOLERANCE, (
+            f"{mode} : le composite vaut {actual} au lieu de {expected} — "
             "mode de fusion mal câblé, ou composition en LINÉAIRE au lieu du "
             "gamma (une composition linéaire rendrait sensiblement plus clair)"
         )
 
 
-def test_fusion_catalogue() -> None:
+def test_blend_catalog() -> None:
     """Les seize modes du modèle existent, et aucun n'est un synonyme d'un autre.
 
     Deux pannes qu'aucune formule n'attraperait : un nom du `Literal` absent de
@@ -220,49 +220,49 @@ def test_fusion_catalogue() -> None:
     la table, qui rendrait `color-burn` à la place de `color-dodge` sans que
     rien ne lève.
     """
-    noms = [n for n in Blend.__args__ if n != 'normal']
-    assert set(noms) == set(BLEND_MODES), (
-        f"le modèle et la table divergent : {set(noms) ^ set(BLEND_MODES)}"
+    names = [n for n in Blend.__args__ if n != 'normal']
+    assert set(names) == set(BLEND_MODES), (
+        f"le modèle et la table divergent : {set(names) ^ set(BLEND_MODES)}"
     )
     assert len(set(BLEND_MODES.values())) == len(BLEND_MODES), (
         "deux modes du modèle désignent le MÊME mode Skia"
     )
-    rendus = {
-        mode: _en(_duo(FOND_ESSAI, DESSUS_ESSAI, mode), *CENTRE) for mode in noms
+    renders = {
+        mode: _at(_pair(BACKDROP_TRIAL, TOP_TRIAL, mode), *CENTER) for mode in names
     }
-    nu = _en(_duo(FOND_ESSAI, DESSUS_ESSAI, 'normal'), *CENTRE)
-    print(f"  {len(noms)} modes, 'normal' rend {nu}")
+    bare = _at(_pair(BACKDROP_TRIAL, TOP_TRIAL, 'normal'), *CENTER)
+    print(f"  {len(names)} modes, 'normal' rend {bare}")
     print("  non séparables : " + "  ".join(
-        f"{m}={rendus[m]}" for m in ('hue', 'saturation', 'color', 'luminosity')
+        f"{m}={renders[m]}" for m in ('hue', 'saturation', 'color', 'luminosity')
     ))
-    assert nu == _rgb(DESSUS_ESSAI), (
-        f"'normal' rend {nu} au lieu de la source {_rgb(DESSUS_ESSAI)} — un "
+    assert bare == _rgb(TOP_TRIAL), (
+        f"'normal' rend {bare} au lieu de la source {_rgb(TOP_TRIAL)} — un "
         "calque opaque non fusionné doit recouvrir, pas se mêler"
     )
-    for mode, valeur in rendus.items():
-        assert _ecart(valeur, nu) > TOLERANCE, (
+    for mode, value in renders.items():
+        assert _max_diff(value, bare) > TOLERANCE, (
             f"{mode} rend la même chose que 'normal' — il n'est pas appliqué"
         )
 
 
-def test_fusion_hors_zone() -> None:
+def test_blend_outside_area() -> None:
     """La fusion ne touche QUE la boîte du calque.
 
     Un mode de fusion posé sur un pinceau s'applique au tracé ; posé par erreur
     sur le canvas ou sur la toile, il repeindrait toute la frame. Le fond nu doit
     donc rester EXACTEMENT la couleur du fond, sous les seize modes.
     """
-    attendu = _rgb(FOND_ESSAI)
+    expected = _rgb(BACKDROP_TRIAL)
     for mode in BLEND_MODES:
-        obtenu = _en(_duo(FOND_ESSAI, DESSUS_ESSAI, mode), *HORS)
-        assert obtenu == attendu, (
-            f"{mode} : le fond nu vaut {obtenu} au lieu de {attendu} — la "
+        actual = _at(_pair(BACKDROP_TRIAL, TOP_TRIAL, mode), *OFF_CENTER)
+        assert actual == expected, (
+            f"{mode} : le fond nu vaut {actual} au lieu de {expected} — la "
             "fusion déborde de la boîte du calque"
         )
-    print(f"  fond nu intact sous les {len(BLEND_MODES)} modes : {attendu}")
+    print(f"  fond nu intact sous les {len(BLEND_MODES)} modes : {expected}")
 
 
-def test_fusion_groupe() -> None:
+def test_blend_group() -> None:
     """Un groupe fusionne sa COMPOSITION, pas chacun de ses enfants.
 
     C'est toute la différence entre un groupe et une boucle, et elle ne se voit
@@ -273,46 +273,46 @@ def test_fusion_groupe() -> None:
     un seul gris, s'ajoute UNE fois au fond. Un gris d'écart, et c'est le nombre
     qu'on lit.
     """
-    gris = "#303030"
-    enfants = [
-        _aplat("a", 1, gris, 20.0, 20.0, 50.0, 50.0),
-        _aplat("b", 2, gris, 30.0, 30.0, 50.0, 50.0),
+    gray = "#303030"
+    children = [
+        _solid_layer("a", 1, gray, 20.0, 20.0, 50.0, 50.0),
+        _solid_layer("b", 2, gray, 30.0, 30.0, 50.0, 50.0),
     ]
-    groupe = Layer(
+    group = Layer(
         id="g", kind="group", z=1, start=0.0, end=99.0,
         x=0.0, y=0.0, width=100.0, height=100.0,
-        content=GroupContent(children=enfants),
+        content=GroupContent(children=children),
         blend='plus',
     )
-    fond = _aplat("fond", 0, FOND_ESSAI, 0.0, 0.0, 100.0, 100.0)
-    par_groupe = _en(render_frame(_scene([fond, groupe]), 0.0), *CENTRE)
+    backdrop = _solid_layer("backdrop", 0, BACKDROP_TRIAL, 0.0, 0.0, 100.0, 100.0)
+    per_group = _at(render_frame(_scene([backdrop, group]), 0.0), *CENTER)
 
-    separes = [
-        _aplat("a", 1, gris, 20.0, 20.0, 50.0, 50.0, blend='plus'),
-        _aplat("b", 2, gris, 30.0, 30.0, 50.0, 50.0, blend='plus'),
+    separate = [
+        _solid_layer("a", 1, gray, 20.0, 20.0, 50.0, 50.0, blend='plus'),
+        _solid_layer("b", 2, gray, 30.0, 30.0, 50.0, 50.0, blend='plus'),
     ]
-    par_calque = _en(render_frame(_scene([fond, *separes]), 0.0), *CENTRE)
+    per_layer = _at(render_frame(_scene([backdrop, *separate]), 0.0), *CENTER)
 
-    base = _rgb(FOND_ESSAI)
-    g = _rgb(gris)
-    attendu_groupe = tuple(min(255, b + v) for b, v in zip(base, g))
-    attendu_calque = tuple(min(255, b + v + v) for b, v in zip(base, g))
-    print(f"  groupe {par_groupe} (attendu {attendu_groupe})  "
-          f"calques séparés {par_calque} (attendu {attendu_calque})")
-    assert _ecart(par_groupe, attendu_groupe) <= TOLERANCE, (
-        f"le groupe rend {par_groupe} au lieu de {attendu_groupe} — le mode "
+    base = _rgb(BACKDROP_TRIAL)
+    g = _rgb(gray)
+    expected_group = tuple(min(255, b + v) for b, v in zip(base, g))
+    expected_layer = tuple(min(255, b + v + v) for b, v in zip(base, g))
+    print(f"  groupe {per_group} (attendu {expected_group})  "
+          f"calques séparés {per_layer} (attendu {expected_layer})")
+    assert _max_diff(per_group, expected_group) <= TOLERANCE, (
+        f"le groupe rend {per_group} au lieu de {expected_group} — le mode "
         "est-il appliqué à chaque enfant plutôt qu'à leur composition ?"
     )
-    assert _ecart(par_calque, attendu_calque) <= TOLERANCE, (
-        f"les calques séparés rendent {par_calque} au lieu de {attendu_calque}"
+    assert _max_diff(per_layer, expected_layer) <= TOLERANCE, (
+        f"les calques séparés rendent {per_layer} au lieu de {expected_layer}"
     )
-    assert par_groupe != par_calque, (
+    assert per_group != per_layer, (
         "le groupe et deux calques séparés rendent la même chose — le mode est "
         "appliqué enfant par enfant, et la précomposition ne sert à rien"
     )
 
 
-def test_fusion_court_circuit() -> None:
+def test_blend_short_circuit() -> None:
     """`normal` sans incrustation emprunte EXACTEMENT le chemin d'avant.
 
     Non pas « rend la même chose » : rend le MÊME objet `None` à la place du
@@ -321,81 +321,81 @@ def test_fusion_court_circuit() -> None:
     dépôt, celle du `Transform` rendu tel quel et du groupe neutre qui n'alloue
     rien.
     """
-    from spell.render.compositor import _est_neutre, _pinceau
+    from spell.render.compositor import _is_neutral, _layer_paint
 
-    calque = _aplat("x", 0, "#FFFFFF", 0.0, 0.0, 10.0, 10.0)
-    assert _est_neutre(calque), "un calque sans fusion ni clef n'est pas neutre"
-    assert _pinceau(calque, 1.0) is None, (
+    layer = _solid_layer("x", 0, "#FFFFFF", 0.0, 0.0, 10.0, 10.0)
+    assert _is_neutral(layer), "un calque sans fusion ni clef n'est pas neutre"
+    assert _layer_paint(layer, 1.0) is None, (
         "un calque plein et neutre construit un pinceau — le chemin bit-exact "
         "est rompu"
     )
-    assert _pinceau(calque, 0.5) is not None, "l'opacité doit encore peser"
-    calque.blend = 'screen'
-    assert not _est_neutre(calque)
-    assert _pinceau(calque, 1.0) is not None
+    assert _layer_paint(layer, 0.5) is not None, "l'opacité doit encore peser"
+    layer.blend = 'screen'
+    assert not _is_neutral(layer)
+    assert _layer_paint(layer, 1.0) is not None
     print("  pinceau None sans fusion ni clef, non-None dès qu'il y a de quoi")
 
 
 # ── 2. l'incrustation par couleur ───────────────────────────────────────────
 
 
-CLE_SATUREE = "#00FF00"
-CLE_MOYENNE = "#00A000"
+KEY_SATURATED = "#00FF00"
+KEY_MEDIUM = "#00A000"
 
 
-def _incruste(couleur: str, key: ColorKey) -> tuple[int, int, int]:
+def _keyed(color: str, key: ColorKey) -> tuple[int, int, int]:
     """La couleur d'un aplat incrusté, posée sur du NOIR.
 
     Sur du noir parce que le résultat y vaut alors `source × couverture` : la
     couverture se relit directement, sans avoir à démêler une composition.
     """
-    return _en(
+    return _at(
         render_frame(
             _scene([
-                _aplat("patch", 1, couleur, 20.0, 20.0, 60.0, 60.0, color_key=key)
+                _solid_layer("patch", 1, color, 20.0, 20.0, 60.0, 60.0, color_key=key)
             ]),
             0.0,
         ),
-        *CENTRE,
+        *CENTER,
     )
 
 
-def _couverture_attendue(couleur: str, cle: str, tol: float, doux: float) -> float:
+def _expected_coverage(color: str, key_color: str, tol: float, soft: float) -> float:
     """La couverture prédite par le modèle, à partir de la distance RELATIVE."""
-    d = distance_relative(couleur, cle)
-    return max(0.0, min(1.0, (d - tol) / max(doux, 1e-6)))
+    d = distance_relative(color, key_color)
+    return max(0.0, min(1.0, (d - tol) / max(soft, 1e-6)))
 
 
-def test_incrustation_courbe() -> None:
+def test_keying_curve() -> None:
     """L'alpha après incrustation suit la courbe annoncée, patch par patch.
 
     `despill = 0` ici, et c'est délibéré : on isole la RAMPE. Le despill modifie
     la couleur des pixels gardés, donc il brouillerait la lecture de la
     couverture, qu'on relit justement comme un rapport de couleurs.
     """
-    tol, doux = 0.2, 0.4
-    key = lambda c: ColorKey(color=c, tolerance=tol, softness=doux, despill=0.0)
-    cas = [
-        (CLE_SATUREE, "la clef elle-même : tout part"),
+    tol, soft = 0.2, 0.4
+    key = lambda c: ColorKey(color=c, tolerance=tol, softness=soft, despill=0.0)
+    cases = [
+        (KEY_SATURATED, "la clef elle-même : tout part"),
         ("#00A000", "même teinte, moins saturée : à mi-rampe"),
         ("#00D000", "même teinte, presque la clef"),
         ("#808080", "neutre : distance 1,0, tout reste"),
         ("#FF0000", "teinte opposée : tout reste"),
     ]
-    for couleur, propos in cas:
-        attendue = _couverture_attendue(couleur, CLE_SATUREE, tol, doux)
-        obtenue = _incruste(couleur, key(CLE_SATUREE))
-        prevue = tuple(round(v * attendue) for v in _rgb(couleur))
-        print(f"  {couleur}  d={distance_relative(couleur, CLE_SATUREE):.3f}  "
-              f"couverture attendue {attendue:.3f}  {prevue} vs {obtenue}  "
-              f"— {propos}")
-        assert _ecart(prevue, obtenue) <= TOLERANCE + 1, (
-            f"{couleur} : {obtenue} au lieu de {prevue} — la rampe "
-            f"(tolerance={tol}, softness={doux}) n'est pas celle du modèle"
+    for color, remark in cases:
+        expected_cov = _expected_coverage(color, KEY_SATURATED, tol, soft)
+        actual_color = _keyed(color, key(KEY_SATURATED))
+        predicted = tuple(round(v * expected_cov) for v in _rgb(color))
+        print(f"  {color}  d={distance_relative(color, KEY_SATURATED):.3f}  "
+              f"couverture attendue {expected_cov:.3f}  {predicted} vs {actual_color}  "
+              f"— {remark}")
+        assert _max_diff(predicted, actual_color) <= TOLERANCE + 1, (
+            f"{color} : {actual_color} au lieu de {predicted} — la rampe "
+            f"(tolerance={tol}, softness={soft}) n'est pas celle du modèle"
         )
 
 
-def test_cle_saturee_ou_non() -> None:
+def test_saturated_or_not_key() -> None:
     """LA preuve : le même réglage se comporte pareil sur deux clefs de saturations
     différentes.
 
@@ -410,42 +410,42 @@ def test_cle_saturee_ou_non() -> None:
     mourrait d'un seul. On imprime les deux distances — relative et absolue —
     pour que l'asymétrie corrigée reste lisible dans la sortie.
     """
-    gris = "#808080"
+    gray = "#808080"
     key = lambda c: ColorKey(color=c, tolerance=0.4, softness=0.4, despill=0.0)
-    sous_saturee = _incruste(gris, key(CLE_SATUREE))
-    sous_moyenne = _incruste(gris, key(CLE_MOYENNE))
+    under_saturated = _keyed(gray, key(KEY_SATURATED))
+    under_medium = _keyed(gray, key(KEY_MEDIUM))
 
-    absolues = [
-        math.hypot(*(p - k for p, k in zip(chroma(gris), chroma(cle))))
-        for cle in (CLE_SATUREE, CLE_MOYENNE)
+    absolute = [
+        math.hypot(*(p - k for p, k in zip(chroma(gray), chroma(key_color))))
+        for key_color in (KEY_SATURATED, KEY_MEDIUM)
     ]
-    relatives = [distance_relative(gris, c) for c in (CLE_SATUREE, CLE_MOYENNE)]
-    print(f"  distances ABSOLUES du gris : {absolues[0]:.3f} (clef saturée) vs "
-          f"{absolues[1]:.3f} (clef moyenne) — rapport {absolues[0]/absolues[1]:.2f}")
-    print(f"  distances RELATIVES        : {relatives[0]:.3f} vs {relatives[1]:.3f}")
-    print(f"  gris rendu : {sous_saturee} vs {sous_moyenne}")
+    relative = [distance_relative(gray, c) for c in (KEY_SATURATED, KEY_MEDIUM)]
+    print(f"  distances ABSOLUES du gris : {absolute[0]:.3f} (clef saturée) vs "
+          f"{absolute[1]:.3f} (clef moyenne) — rapport {absolute[0]/absolute[1]:.2f}")
+    print(f"  distances RELATIVES        : {relative[0]:.3f} vs {relative[1]:.3f}")
+    print(f"  gris rendu : {under_saturated} vs {under_medium}")
 
-    assert abs(relatives[0] - relatives[1]) < 1e-6, (
+    assert abs(relative[0] - relative[1]) < 1e-6, (
         "les distances relatives diffèrent — la normalisation par la norme de "
         "la chroma de la clef n'est pas appliquée"
     )
-    assert absolues[0] / absolues[1] > 1.4, (
+    assert absolute[0] / absolute[1] > 1.4, (
         "les distances absolues ne diffèrent pas assez : le cas d'essai ne "
         "démontre plus rien, choisir deux clefs plus contrastées"
     )
-    assert sous_saturee == sous_moyenne, (
-        f"le gris rend {sous_saturee} sous la clef saturée et {sous_moyenne} "
+    assert under_saturated == under_medium, (
+        f"le gris rend {under_saturated} sous la clef saturée et {under_medium} "
         "sous la clef moyenne — les seuils sont redevenus ABSOLUS"
     )
-    assert _ecart(sous_saturee, _rgb(gris)) <= TOLERANCE, (
-        f"le gris est entamé ({sous_saturee}) alors que sa distance vaut 1,0 et "
+    assert _max_diff(under_saturated, _rgb(gray)) <= TOLERANCE, (
+        f"le gris est entamé ({under_saturated}) alors que sa distance vaut 1,0 et "
         "que tolerance + softness = 0,8"
     )
 
 
-def _luma(couleur) -> float:
+def _luma(color) -> float:
     """La luminance BT.601 d'une couleur — ce que le despill doit préserver."""
-    r, v, b = couleur
+    r, v, b = color
     return 0.299 * r + 0.587 * v + 0.114 * b
 
 
@@ -462,29 +462,29 @@ def test_despill() -> None:
     L'oracle est double, parce qu'un despill qui assombrit « marche » aussi : on
     vérifie la NEUTRALITÉ (R ≈ V ≈ B) *et* la conservation de la luminance.
     """
-    verdatre = "#C0FFC0"
-    sans = _incruste(verdatre, ColorKey(
-        color=CLE_SATUREE, tolerance=0.2, softness=0.3, despill=0.0))
-    avec = _incruste(verdatre, ColorKey(
-        color=CLE_SATUREE, tolerance=0.2, softness=0.3, despill=1.0))
-    print(f"  {verdatre} : sans despill {sans} (écart canaux "
-          f"{max(sans) - min(sans)})  avec despill {avec} (écart "
-          f"{max(avec) - min(avec)})")
-    print(f"  luminance {_luma(sans):.1f} → {_luma(avec):.1f}")
-    assert max(sans) - min(sans) > 40, (
+    greenish = "#C0FFC0"
+    without_despill = _keyed(greenish, ColorKey(
+        color=KEY_SATURATED, tolerance=0.2, softness=0.3, despill=0.0))
+    with_despill = _keyed(greenish, ColorKey(
+        color=KEY_SATURATED, tolerance=0.2, softness=0.3, despill=1.0))
+    print(f"  {greenish} : sans despill {without_despill} (écart canaux "
+          f"{max(without_despill) - min(without_despill)})  avec despill {with_despill} (écart "
+          f"{max(with_despill) - min(with_despill)})")
+    print(f"  luminance {_luma(without_despill):.1f} → {_luma(with_despill):.1f}")
+    assert max(without_despill) - min(without_despill) > 40, (
         "le patch d'essai n'est plus assez teinté pour démontrer quoi que ce soit"
     )
-    assert max(avec) - min(avec) <= 2, (
-        f"après despill le pixel vaut encore {avec} — la dominante alignée sur "
+    assert max(with_despill) - min(with_despill) <= 2, (
+        f"après despill le pixel vaut encore {with_despill} — la dominante alignée sur "
         "la clef n'est pas retirée"
     )
-    assert abs(_luma(avec) - _luma(sans)) <= 2.0, (
-        f"la luminance passe de {_luma(sans):.1f} à {_luma(avec):.1f} — le "
+    assert abs(_luma(with_despill) - _luma(without_despill)) <= 2.0, (
+        f"la luminance passe de {_luma(without_despill):.1f} à {_luma(with_despill):.1f} — le "
         "despill touche à la luma au lieu de la seule chrominance"
     )
 
 
-def test_incrustation_opposee() -> None:
+def test_keying_opposite() -> None:
     """Une teinte OPPOSÉE à la clef n'est ni découpée, ni « despillée ».
 
     La projection de la chroma sur la direction de la clef est NÉGATIVE pour une
@@ -494,16 +494,16 @@ def test_incrustation_opposee() -> None:
     sur le premier sujet rouge.
     """
     magenta = "#FF00FF"
-    key = ColorKey(color=CLE_SATUREE, tolerance=0.2, softness=0.3, despill=1.0)
-    obtenu = _incruste(magenta, key)
-    print(f"  {magenta} sous une clef verte, despill plein → {obtenu}")
-    assert _ecart(obtenu, _rgb(magenta)) <= TOLERANCE, (
-        f"{obtenu} au lieu de {_rgb(magenta)} — la projection sur la direction "
+    key = ColorKey(color=KEY_SATURATED, tolerance=0.2, softness=0.3, despill=1.0)
+    actual = _keyed(magenta, key)
+    print(f"  {magenta} sous une clef verte, despill plein → {actual}")
+    assert _max_diff(actual, _rgb(magenta)) <= TOLERANCE, (
+        f"{actual} au lieu de {_rgb(magenta)} — la projection sur la direction "
         "de la clef n'est pas bornée à zéro"
     )
 
 
-def test_cle_neutre_refusee() -> None:
+def test_neutral_key_rejected() -> None:
     """Une clef grise est refusée par un MESSAGE, pas par une division par zéro.
 
     C'est la limite assumée du modèle relatif : la distance clef-neutre sert de
@@ -513,13 +513,13 @@ def test_cle_neutre_refusee() -> None:
     """
     from spell.render.color_key import color_filter
 
-    for neutre in ("#808080", "#FFFFFF", "#000000"):
+    for neutral in ("#808080", "#FFFFFF", "#000000"):
         try:
-            color_filter(ColorKey(color=neutre))
-        except ValueError as faute:
-            assert "NEUTRE" in str(faute)
+            color_filter(ColorKey(color=neutral))
+        except ValueError as error:
+            assert "NEUTRAL" in str(error)
         else:
-            raise AssertionError(f"la clef neutre {neutre} a été acceptée")
+            raise AssertionError(f"la clef neutre {neutral} a été acceptée")
     print("  #808080, #FFFFFF et #000000 refusées avec un message")
 
 
@@ -529,42 +529,42 @@ def test_cle_neutre_refusee() -> None:
 # Des pourcentages choisis pour tomber sur des ENTIERS : 20 % de 540 = 108,
 # 30 % de 960 = 288. Un bord fractionnaire serait anti-aliasé et le compte de
 # pixels exacts cesserait d'être exact — l'oracle se diluerait en « à peu près ».
-APLAT_X, APLAT_Y, APLAT_W, APLAT_H = 20.0, 30.0, 40.0, 25.0
+SOLID_X, SOLID_Y, SOLID_W, SOLID_H = 20.0, 30.0, 40.0, 25.0
 
 
-def test_aplat_geometrie() -> None:
+def test_solid_geometry() -> None:
     """Un aplat de taille connue : compte de pixels EXACT et couleur EXACTE.
 
     Le piège qu'un simple « il y a du blanc » laisserait passer est le décalage
     d'un pixel — bord inclus en trop, origine prise sur la surface rastérisée au
     lieu de la boîte. On compte donc les pixels à la couleur voulue, et on
-    compare à `largeur × hauteur` sans la moindre marge.
+    compare à `width × height` sans la moindre marge.
     """
-    couleur = "#FFD60A"
+    color = "#FFD60A"
     frame = render_frame(
-        _scene([_aplat("a", 1, couleur, APLAT_X, APLAT_Y, APLAT_W, APLAT_H)]), 0.0
+        _scene([_solid_layer("a", 1, color, SOLID_X, SOLID_Y, SOLID_W, SOLID_H)]), 0.0
     )
     pixels = _pixels(frame)
-    attendu_w = round(APLAT_W / 100 * WIDTH)
-    attendu_h = round(APLAT_H / 100 * HEIGHT)
-    masque = np.all(pixels == np.array(_rgb(couleur), np.uint8), axis=2)
-    ys, xs = np.nonzero(masque)
-    boite = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
-    attendue = (
-        round(APLAT_X / 100 * WIDTH), round(APLAT_Y / 100 * HEIGHT),
-        round(APLAT_X / 100 * WIDTH) + attendu_w,
-        round(APLAT_Y / 100 * HEIGHT) + attendu_h,
+    expected_w = round(SOLID_W / 100 * WIDTH)
+    expected_h = round(SOLID_H / 100 * HEIGHT)
+    mask = np.all(pixels == np.array(_rgb(color), np.uint8), axis=2)
+    ys, xs = np.nonzero(mask)
+    box_rect = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+    expected_cov = (
+        round(SOLID_X / 100 * WIDTH), round(SOLID_Y / 100 * HEIGHT),
+        round(SOLID_X / 100 * WIDTH) + expected_w,
+        round(SOLID_Y / 100 * HEIGHT) + expected_h,
     )
-    print(f"  {int(masque.sum())} pixels exacts (attendu "
-          f"{attendu_w * attendu_h})  boîte {boite} (attendue {attendue})")
-    assert int(masque.sum()) == attendu_w * attendu_h, (
-        f"{int(masque.sum())} pixels à la couleur exacte au lieu de "
-        f"{attendu_w * attendu_h} — bord rogné, débordé, ou couleur altérée"
+    print(f"  {int(mask.sum())} pixels exacts (attendu "
+          f"{expected_w * expected_h})  boîte {box_rect} (attendue {expected_cov})")
+    assert int(mask.sum()) == expected_w * expected_h, (
+        f"{int(mask.sum())} pixels à la couleur exacte au lieu de "
+        f"{expected_w * expected_h} — bord rogné, débordé, ou couleur altérée"
     )
-    assert boite == attendue, f"l'aplat est posé en {boite} au lieu de {attendue}"
+    assert box_rect == expected_cov, f"l'aplat est posé en {box_rect} au lieu de {expected_cov}"
 
 
-def test_aplat_degrade() -> None:
+def test_solid_gradient() -> None:
     """Un dégradé : les deux EXTRÉMITÉS valent les couleurs déclarées.
 
     L'aplat réutilise le `Style` du texte, donc il hérite des dégradés sans une
@@ -573,30 +573,30 @@ def test_aplat_degrade() -> None:
     ligne médiane, les deux seuls endroits où la couleur déclarée est censée
     apparaître telle quelle.
     """
-    depart, arrivee = "#FF2A00", "#0A5CFF"
-    calque = Layer(
+    start_color, end_color = "#FF2A00", "#0A5CFF"
+    layer = Layer(
         id="d", kind="solid", z=1, start=0.0, end=99.0,
-        x=APLAT_X, y=APLAT_Y, width=APLAT_W, height=APLAT_H,
+        x=SOLID_X, y=SOLID_Y, width=SOLID_W, height=SOLID_H,
         content=SolidContent(style=Style(fill=GradientFill(
-            stops=[(0.0, depart), (1.0, arrivee)], angle=0.0
+            stops=[(0.0, start_color), (1.0, end_color)], angle=0.0
         ))),
     )
-    frame = render_frame(_scene([calque]), 0.0)
-    x0 = round(APLAT_X / 100 * WIDTH)
-    x1 = x0 + round(APLAT_W / 100 * WIDTH) - 1
-    y = round((APLAT_Y + APLAT_H / 2) / 100 * HEIGHT)
-    gauche, droite = _en(frame, x0, y), _en(frame, x1, y)
-    print(f"  gauche {gauche} (attendu {_rgb(depart)})  "
-          f"droite {droite} (attendu {_rgb(arrivee)})")
-    assert _ecart(gauche, _rgb(depart)) <= TOLERANCE_DEGRADE, (
-        f"l'extrémité gauche vaut {gauche} au lieu de {_rgb(depart)}"
+    frame = render_frame(_scene([layer]), 0.0)
+    x0 = round(SOLID_X / 100 * WIDTH)
+    x1 = x0 + round(SOLID_W / 100 * WIDTH) - 1
+    y = round((SOLID_Y + SOLID_H / 2) / 100 * HEIGHT)
+    left_color, right_color = _at(frame, x0, y), _at(frame, x1, y)
+    print(f"  gauche {left_color} (attendu {_rgb(start_color)})  "
+          f"droite {right_color} (attendu {_rgb(end_color)})")
+    assert _max_diff(left_color, _rgb(start_color)) <= GRADIENT_TOLERANCE, (
+        f"l'extrémité gauche vaut {left_color} au lieu de {_rgb(start_color)}"
     )
-    assert _ecart(droite, _rgb(arrivee)) <= TOLERANCE_DEGRADE, (
-        f"l'extrémité droite vaut {droite} au lieu de {_rgb(arrivee)}"
+    assert _max_diff(right_color, _rgb(end_color)) <= GRADIENT_TOLERANCE, (
+        f"l'extrémité droite vaut {right_color} au lieu de {_rgb(end_color)}"
     )
 
 
-def test_aplat_rond() -> None:
+def test_solid_circle() -> None:
     """`shape='circle'` inscrit l'ELLIPSE dans la boîte, coins compris.
 
     Une forme ronde se prouve par son AIRE autant que par ses coins : un
@@ -604,32 +604,32 @@ def test_aplat_rond() -> None:
     et un masque appliqué après le tracé laisserait les coins pleins. On mesure
     les deux.
     """
-    couleur = "#FFFFFF"
-    calque = Layer(
+    color = "#FFFFFF"
+    layer = Layer(
         id="r", kind="solid", z=1, start=0.0, end=99.0,
-        x=APLAT_X, y=APLAT_Y, width=APLAT_W, height=APLAT_H,
+        x=SOLID_X, y=SOLID_Y, width=SOLID_W, height=SOLID_H,
         content=SolidContent(
-            style=Style(fill=SolidFill(color=couleur)), shape="circle"
+            style=Style(fill=SolidFill(color=color)), shape="circle"
         ),
     )
-    pixels = _pixels(render_frame(_scene([calque]), 0.0))
-    x0, y0 = round(APLAT_X / 100 * WIDTH), round(APLAT_Y / 100 * HEIGHT)
-    w, h = round(APLAT_W / 100 * WIDTH), round(APLAT_H / 100 * HEIGHT)
-    peints = int((pixels.max(axis=2) > 127).sum())
-    part = peints / (w * h)
-    coin = tuple(int(v) for v in pixels[y0 + 1, x0 + 1])
-    centre = tuple(int(v) for v in pixels[y0 + h // 2, x0 + w // 2])
-    print(f"  aire {peints}/{w * h} = {part:.3f} (π/4 = {math.pi / 4:.3f})  "
-          f"coin {coin}  centre {centre}")
-    assert abs(part - math.pi / 4) < 0.01, (
-        f"l'aire peinte vaut {part:.3f} de la boîte au lieu de π/4 — la forme "
+    pixels = _pixels(render_frame(_scene([layer]), 0.0))
+    x0, y0 = round(SOLID_X / 100 * WIDTH), round(SOLID_Y / 100 * HEIGHT)
+    w, h = round(SOLID_W / 100 * WIDTH), round(SOLID_H / 100 * HEIGHT)
+    painted_px = int((pixels.max(axis=2) > 127).sum())
+    share = painted_px / (w * h)
+    corner = tuple(int(v) for v in pixels[y0 + 1, x0 + 1])
+    center = tuple(int(v) for v in pixels[y0 + h // 2, x0 + w // 2])
+    print(f"  aire {painted_px}/{w * h} = {share:.3f} (π/4 = {math.pi / 4:.3f})  "
+          f"coin {corner}  centre {center}")
+    assert abs(share - math.pi / 4) < 0.01, (
+        f"l'aire peinte vaut {share:.3f} de la boîte au lieu de π/4 — la forme "
         "n'est pas l'ellipse inscrite"
     )
-    assert coin == (0, 0, 0), f"le coin vaut {coin} : la forme déborde de l'ellipse"
-    assert centre == _rgb(couleur), f"le centre vaut {centre}"
+    assert corner == (0, 0, 0), f"le coin vaut {corner} : la forme déborde de l'ellipse"
+    assert center == _rgb(color), f"le centre vaut {center}"
 
 
-def test_aplat_habille() -> None:
+def test_solid_styled() -> None:
     """L'aplat hérite de TOUTE la pipeline d'effets du `Style`.
 
     C'est la raison d'être du choix de modèle : un `SolidContent` qui porterait
@@ -638,21 +638,21 @@ def test_aplat_habille() -> None:
     la boîte — ce qui prouve au passage que la marge de la surface rastérisée est
     calculée, et non laissée à zéro comme elle le serait pour un rectangle nu.
     """
-    calque = Layer(
+    layer = Layer(
         id="h", kind="solid", z=1, start=0.0, end=99.0,
-        x=APLAT_X, y=APLAT_Y, width=APLAT_W, height=APLAT_H,
+        x=SOLID_X, y=SOLID_Y, width=SOLID_W, height=SOLID_H,
         content=SolidContent(style=Style(
             fill=SolidFill(color="#101010"),
             strokes=[Stroke(width=1.0, fill=SolidFill(color="#FF00FF"))],
         )),
     )
-    pixels = _pixels(render_frame(_scene([calque]), 0.0))
-    x0, y0 = round(APLAT_X / 100 * WIDTH), round(APLAT_Y / 100 * HEIGHT)
-    epaisseur = 1.0 / 100 * HEIGHT
-    dehors = tuple(int(v) for v in pixels[y0 + 10, x0 - round(epaisseur / 3)])
-    print(f"  contour d'épaisseur {epaisseur:.1f} px : pixel hors boîte {dehors}")
-    assert dehors[0] > 100 and dehors[2] > 100, (
-        f"rien de peint hors de la boîte ({dehors}) — le contour est rogné, "
+    pixels = _pixels(render_frame(_scene([layer]), 0.0))
+    x0, y0 = round(SOLID_X / 100 * WIDTH), round(SOLID_Y / 100 * HEIGHT)
+    thickness = 1.0 / 100 * HEIGHT
+    outside = tuple(int(v) for v in pixels[y0 + 10, x0 - round(thickness / 3)])
+    print(f"  contour d'épaisseur {thickness:.1f} px : pixel hors boîte {outside}")
+    assert outside[0] > 100 and outside[2] > 100, (
+        f"rien de peint hors de la boîte ({outside}) — le contour est rogné, "
         "donc la marge de la surface n'a pas été calculée"
     )
 
@@ -660,13 +660,13 @@ def test_aplat_habille() -> None:
 # ── 4. le caret ─────────────────────────────────────────────────────────────
 
 
-CARET_TEXTE = "ABCDEF"
-CARET_COULEUR = "#FF00FF"
+CARET_TEXT = "ABCDEF"
+CARET_COLOR = "#FF00FF"
 CARET_X, CARET_Y, CARET_W, CARET_H = 5.0, 40.0, 90.0, 12.0
-CARET_TAILLE = 5.0
+CARET_SIZE = 5.0
 
 
-def _titre_caret(position: float, animation=None) -> Layer:
+def _caret_title(position: float, animation=None) -> Layer:
     """Un titre blanc, aligné à gauche en haut, et son caret magenta.
 
     Aligné à gauche et en haut parce que l'oracle compare une COLONNE DE PIXELS à
@@ -678,11 +678,11 @@ def _titre_caret(position: float, animation=None) -> Layer:
         id="t", kind="title", z=1, start=0.0, end=99.0,
         x=CARET_X, y=CARET_Y, width=CARET_W, height=CARET_H,
         content=TitleContent(
-            text=CARET_TEXTE, font_id=POLICE, font_size=CARET_TAILLE,
+            text=CARET_TEXT, font_id=FONT_ID, font_size=CARET_SIZE,
             style=Style(fill=SolidFill(color="#FFFFFF")),
             horizontal_align="left", vertical_align="top",
             caret=Caret(
-                style=Style(fill=SolidFill(color=CARET_COULEUR)),
+                style=Style(fill=SolidFill(color=CARET_COLOR)),
                 width=0.06,
                 position=[Keyframe(0.0, position)],
                 animation=animation,
@@ -691,7 +691,7 @@ def _titre_caret(position: float, animation=None) -> Layer:
     )
 
 
-def _avances() -> list[float]:
+def _measure_advances() -> list[float]:
     """L'avance de plume devant CHAQUE caractère, mesurée par le moteur de texte.
 
     C'est l'instrument de mesure indépendant du contrôle : on refait la mise en
@@ -699,25 +699,25 @@ def _avances() -> list[float]:
     de plume que HarfBuzz a produites. La dernière valeur est l'avance de la
     ligne entière — la position du caret quand tout le texte est franchi.
     """
-    font_px = CARET_TAILLE / 100 * HEIGHT
+    font_px = CARET_SIZE / 100 * HEIGHT
     box_w = round(CARET_W / 100 * WIDTH)
     box_h = round(CARET_H / 100 * HEIGHT)
     layout = text_layout(
-        CARET_TEXTE, POLICE, font_px, box_w, LINE_HEIGHT * font_px, "break_word"
+        CARET_TEXT, FONT_ID, font_px, box_w, LINE_HEIGHT * font_px, "break_word"
     )
-    _align(_titre_caret(0.0).content, layout, box_w, box_h)
-    par_source = {}
+    _align(_caret_title(0.0).content, layout, box_w, box_h)
+    per_source = {}
     for line in layout.lines:
         for run in line.runs:
             for px, cluster in zip(run.positions, run.clusters):
-                par_source.setdefault(run.source + cluster, line.x + run.dx + px)
-    ligne = layout.lines[-1]
-    return [par_source[i] for i in range(len(CARET_TEXTE))] + [
-        ligne.x + ligne.width
+                per_source.setdefault(run.source + cluster, line.x + run.dx + px)
+    layout_line = layout.lines[-1]
+    return [per_source[i] for i in range(len(CARET_TEXT))] + [
+        layout_line.x + layout_line.width
     ]
 
 
-def _masque_caret(frame: skia.Image) -> np.ndarray:
+def _caret_mask(frame: skia.Image) -> np.ndarray:
     """Le masque booléen des pixels du caret — reconnu à sa COULEUR.
 
     Le caret est la seule chose magenta de la scène : on le repère à sa teinte et
@@ -732,14 +732,14 @@ def _masque_caret(frame: skia.Image) -> np.ndarray:
     )
 
 
-def _colonne_caret(frame: skia.Image) -> int | None:
+def _caret_column(frame: skia.Image) -> int | None:
     """La colonne la plus à GAUCHE où le caret est peint, ou `None`."""
-    xs = np.nonzero(_masque_caret(frame).any(axis=0))[0]
+    xs = np.nonzero(_caret_mask(frame).any(axis=0))[0]
     return int(xs.min()) if len(xs) else None
 
 
-@necessite_polices
-def test_caret_avance() -> None:
+@needs_fonts
+def test_caret_advance() -> None:
     """La position du caret ÉGALE l'avance du texte franchi.
 
     L'oracle met face à face deux mesures indépendantes : d'un côté les pixels
@@ -748,26 +748,26 @@ def test_caret_avance() -> None:
     de suite : la colonne mesurée vaudrait celle de la boîte pour toutes les
     fractions.
     """
-    avances = _avances()
+    advances = _measure_advances()
     base = CARET_X / 100 * WIDTH
-    nombre = len(CARET_TEXTE)
-    for unite in range(nombre + 1):
+    count = len(CARET_TEXT)
+    for units_crossed in range(count + 1):
         # La fraction du MILIEU de la case, pour ne pas éprouver l'arrondi de
-        # `caret_unit` ici — `test_caret_unite` s'en charge.
-        position = unite / nombre + 0.5 / nombre if unite < nombre else 1.0
-        attendu = round(base + avances[unite])
-        mesure = _colonne_caret(render_frame(_scene([_titre_caret(position)]), 0.0))
-        print(f"  unité {unite}  position {position:.3f}  "
-              f"colonne {mesure} (attendue {attendu})")
-        assert mesure is not None, f"aucun caret tracé à la position {position}"
-        assert abs(mesure - attendu) <= 1, (
-            f"le caret est colonne {mesure} au lieu de {attendu} — la frontière "
+        # `caret_unit` ici — `test_caret_unit` s'en charge.
+        position = units_crossed / count + 0.5 / count if units_crossed < count else 1.0
+        expected = round(base + advances[units_crossed])
+        measure = _caret_column(render_frame(_scene([_caret_title(position)]), 0.0))
+        print(f"  unité {units_crossed}  position {position:.3f}  "
+              f"colonne {measure} (attendue {expected})")
+        assert measure is not None, f"aucun caret tracé à la position {position}"
+        assert abs(measure - expected) <= 1, (
+            f"le caret est colonne {measure} au lieu de {expected} — la frontière "
             "du texte franchi n'est pas celle du moteur de texte"
         )
 
 
-@necessite_polices
-def test_caret_unite() -> None:
+@needs_fonts
+def test_caret_unit() -> None:
     """Quand la frontière avance d'UNE unité, le caret avance de l'avance de cette
     unité.
 
@@ -776,43 +776,43 @@ def test_caret_unite() -> None:
     tombe juste à une extrémité et faux partout ailleurs. On compare donc les
     ÉCARTS, mesurés dans les pixels, aux largeurs d'avance du moteur de texte.
     """
-    avances = _avances()
-    nombre = len(CARET_TEXTE)
-    colonnes = [
-        _colonne_caret(render_frame(
-            _scene([_titre_caret(unite / nombre + 0.5 / nombre)]), 0.0
+    advances = _measure_advances()
+    count = len(CARET_TEXT)
+    columns = [
+        _caret_column(render_frame(
+            _scene([_caret_title(units_crossed / count + 0.5 / count)]), 0.0
         ))
-        for unite in range(nombre)
+        for units_crossed in range(count)
     ]
-    for unite in range(nombre - 1):
-        pas_mesure = colonnes[unite + 1] - colonnes[unite]
-        pas_attendu = avances[unite + 1] - avances[unite]
-        print(f"  « {CARET_TEXTE[unite]} » : pas de {pas_mesure} px "
-              f"(avance du glyphe {pas_attendu:.2f} px)")
-        assert abs(pas_mesure - pas_attendu) <= 1, (
-            f"le caret avance de {pas_mesure} px pour « {CARET_TEXTE[unite]} » "
-            f"alors que ce glyphe avance de {pas_attendu:.2f} px"
+    for units_crossed in range(count - 1):
+        measured_step = columns[units_crossed + 1] - columns[units_crossed]
+        expected_step = advances[units_crossed + 1] - advances[units_crossed]
+        print(f"  « {CARET_TEXT[units_crossed]} » : pas de {measured_step} px "
+              f"(avance du glyphe {expected_step:.2f} px)")
+        assert abs(measured_step - expected_step) <= 1, (
+            f"le caret avance de {measured_step} px pour « {CARET_TEXT[units_crossed]} » "
+            f"alors que ce glyphe avance de {expected_step:.2f} px"
         )
 
 
-def _bande_magenta(frame: skia.Image) -> tuple[int, int]:
+def _magenta_band(frame: skia.Image) -> tuple[int, int]:
     """Les colonnes extrêmes où le caret est peint, élargies d'une marge d'AA.
 
     Deux colonnes de marge : le bord du trait est anti-aliasé, donc il teinte
     légèrement ses voisines sans y dominer. Les compter dans la bande du caret
     évite de prendre un dégradé de bord pour un texte qui aurait bougé.
     """
-    xs = np.nonzero(_masque_caret(frame).any(axis=0))[0]
+    xs = np.nonzero(_caret_mask(frame).any(axis=0))[0]
     return int(xs.min()) - 2, int(xs.max()) + 3
 
 
-def _pixels_caret(frame: skia.Image) -> int:
+def _caret_pixels(frame: skia.Image) -> int:
     """Le nombre de pixels franchement magenta — l'encre du caret."""
-    return int(_masque_caret(frame).sum())
+    return int(_caret_mask(frame).sum())
 
 
-@necessite_polices
-def test_caret_clignote() -> None:
+@needs_fonts
+def test_caret_blink() -> None:
     """Le caret clignote SANS que le texte clignote — la décision ouverte, éprouvée.
 
     `Transform.opacity` est une propriété du CALQUE ENTIER : l'animer éteindrait
@@ -826,34 +826,34 @@ def test_caret_clignote() -> None:
     clignotement vers le texte — une opacité appliquée au pinceau du titre, une
     passe d'effet oubliée — déplacerait au moins un pixel hors de cette bande.
     """
-    clignote = Animation(tracks={'opacity': [
+    blink = Animation(tracks={'opacity': [
         Keyframe(0.0, 1.0, 'hold'), Keyframe(0.25, 0.0, 'hold'),
         Keyframe(0.50, 1.0, 'hold'),
     ]})
-    scene = _scene([_titre_caret(0.5, animation=clignote)])
-    allume, eteint = render_frame(scene, 0.0), render_frame(scene, 0.3)
-    gauche, droite = _bande_magenta(allume)
-    a, b = _pixels(allume), _pixels(eteint)
-    hors = np.ones(WIDTH, bool)
-    hors[gauche:droite] = False
-    differents = int((a[:, hors] != b[:, hors]).any(axis=1).sum())
-    print(f"  caret : {_pixels_caret(allume)} px allumé → "
-          f"{_pixels_caret(eteint)} px éteint")
-    print(f"  bande du caret : colonnes {gauche}–{droite - 1} ; "
-          f"{differents} pixels changés hors de cette bande")
-    assert _pixels_caret(allume) > 0, "le caret n'est pas tracé à l'instant allumé"
-    assert _pixels_caret(eteint) == 0, (
-        f"{_pixels_caret(eteint)} pixels de caret subsistent à l'instant éteint"
+    scene = _scene([_caret_title(0.5, animation=blink)])
+    lit, unlit = render_frame(scene, 0.0), render_frame(scene, 0.3)
+    left_color, right_color = _magenta_band(lit)
+    a, b = _pixels(lit), _pixels(unlit)
+    outside_mask = np.ones(WIDTH, bool)
+    outside_mask[left_color:right_color] = False
+    different = int((a[:, outside_mask] != b[:, outside_mask]).any(axis=1).sum())
+    print(f"  caret : {_caret_pixels(lit)} px allumé → "
+          f"{_caret_pixels(unlit)} px éteint")
+    print(f"  bande du caret : colonnes {left_color}–{right_color - 1} ; "
+          f"{different} pixels changés hors de cette bande")
+    assert _caret_pixels(lit) > 0, "le caret n'est pas tracé à l'instant allumé"
+    assert _caret_pixels(unlit) == 0, (
+        f"{_caret_pixels(unlit)} pixels de caret subsistent à l'instant éteint"
     )
-    assert differents == 0, (
-        f"{differents} pixels changent hors de la bande du caret — le "
+    assert different == 0, (
+        f"{different} pixels changent hors de la bande du caret — le "
         "clignotement emporte le titre avec le curseur"
     )
     assert int((a.min(axis=2) > 200).sum()) > 0, "le texte d'essai n'est pas tracé"
 
 
-@necessite_polices
-def test_caret_cle_cache() -> None:
+@needs_fonts
+def test_caret_cache_key() -> None:
     """Deux positions de caret différentes ne doivent PAS partager la clé de cache.
 
     Le pire défaut d'un cache est l'image périmée : elle ne lève jamais, elle a
@@ -863,78 +863,78 @@ def test_caret_cle_cache() -> None:
     succès de cache au retour — sans quoi la clé serait devenue trop fine et ne
     toucherait plus jamais.
     """
-    actif = raster_cache.is_enabled()
+    enabled = raster_cache.is_enabled()
     raster_cache.set_enabled(True)
     raster_cache.cache().clear()
-    bouge = [Keyframe(0.0, 0.0), Keyframe(1.0, 1.0)]
-    calque = _titre_caret(0.0)
-    calque.content.caret.position = bouge
-    scene = _scene([calque])
+    moved = [Keyframe(0.0, 0.0), Keyframe(1.0, 1.0)]
+    layer = _caret_title(0.0)
+    layer.content.caret.position = moved
+    scene = _scene([layer])
     try:
-        premier = _colonne_caret(render_frame(scene, 0.0))
-        second = _colonne_caret(render_frame(scene, 0.9))
-        avant = raster_cache.cache().hits.get("title_fige", 0)
-        retour = _colonne_caret(render_frame(scene, 0.0))
-        apres = raster_cache.cache().hits.get("title_fige", 0)
+        first = _caret_column(render_frame(scene, 0.0))
+        second = _caret_column(render_frame(scene, 0.9))
+        before = raster_cache.cache().hits.get("title_static", 0)
+        returned = _caret_column(render_frame(scene, 0.0))
+        after = raster_cache.cache().hits.get("title_static", 0)
     finally:
-        raster_cache.set_enabled(actif)
+        raster_cache.set_enabled(enabled)
         raster_cache.cache().clear()
-    print(f"  colonnes {premier} → {second}, retour {retour}  "
-          f"succès de cache au retour = {apres - avant}")
-    assert premier != second, (
+    print(f"  colonnes {first} → {second}, retour {returned}  "
+          f"succès de cache au retour = {after - before}")
+    assert first != second, (
         "le caret est au même endroit aux deux instants — soit il ne bouge "
         "pas, soit le cache sert une image périmée"
     )
-    assert retour == premier, "le retour au premier instant ne redonne pas la même image"
-    assert apres > avant, (
+    assert returned == first, "le retour au premier instant ne redonne pas la même image"
+    assert after > before, (
         "le cache n'a pas servi au retour — l'état du caret mis dans la clé "
         "est-il plus fin que les pixels qu'il décrit ?"
     )
 
 
-@necessite_polices
-def test_caret_court_circuit() -> None:
+@needs_fonts
+def test_caret_short_circuit() -> None:
     """Sans caret, le titre ne change NI de pixels NI de clé de cache.
 
     La porte bit-exacte du titre : `caret is None` ne doit ni ajouter de marge
     (donc ni déplacer l'ancre), ni ajouter de composante à la clé qui empêcherait
     deux frames identiques de se partager une entrée.
     """
-    nu = _titre_caret(0.5)
-    nu.content.caret = None
-    scene = _scene([nu])
+    bare = _caret_title(0.5)
+    bare.content.caret = None
+    scene = _scene([bare])
     a, b = render_frame(scene, 0.0), render_frame(scene, 0.7)
     assert a.tobytes() == b.tobytes(), (
         "un titre SANS caret rend deux frames différentes — quelque chose du "
         "chemin du caret s'exécute quand même"
     )
-    jeton = raster_cache._token(nu, WIDTH, HEIGHT, 0.0, 1.0)
-    assert jeton is not None and jeton[1] is None, (
-        f"la clé d'un titre sans caret porte un état de caret : {jeton[1]!r}"
+    token = raster_cache._token(bare, WIDTH, HEIGHT, 0.0, 1.0)
+    assert token is not None and token[1] is None, (
+        f"la clé d'un titre sans caret porte un état de caret : {token[1]!r}"
     )
     print("  frames identiques au bit, composante de caret nulle dans la clé")
 
 
 CHECKS = (
-    test_fusion_arithmetique,
-    test_fusion_catalogue,
-    test_fusion_hors_zone,
-    test_fusion_groupe,
-    test_fusion_court_circuit,
-    test_incrustation_courbe,
-    test_cle_saturee_ou_non,
+    test_blend_arithmetic,
+    test_blend_catalog,
+    test_blend_outside_area,
+    test_blend_group,
+    test_blend_short_circuit,
+    test_keying_curve,
+    test_saturated_or_not_key,
     test_despill,
-    test_incrustation_opposee,
-    test_cle_neutre_refusee,
-    test_aplat_geometrie,
-    test_aplat_degrade,
-    test_aplat_rond,
-    test_aplat_habille,
-    test_caret_avance,
-    test_caret_unite,
-    test_caret_clignote,
-    test_caret_cle_cache,
-    test_caret_court_circuit,
+    test_keying_opposite,
+    test_neutral_key_rejected,
+    test_solid_geometry,
+    test_solid_gradient,
+    test_solid_circle,
+    test_solid_styled,
+    test_caret_advance,
+    test_caret_unit,
+    test_caret_blink,
+    test_caret_cache_key,
+    test_caret_short_circuit,
 )
 
 

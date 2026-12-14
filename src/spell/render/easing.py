@@ -31,13 +31,13 @@ _TOLERANCE = 1e-9
 # Newton converges in 3-4 steps where the derivative does not vanish; bisection halves the interval
 # each turn, so 40 turns guarantee 2^-40 ~ 1e-12 even if EVERY step falls back to bisection (edges
 # where the derivative collapses, like `ease-out` at `s = 0`).
-_MAX_PAS = 40
+_MAX_STEPS = 40
 # Below this the derivative counts as zero: dividing by it would make Newton diverge instead of
 # fall back (edge of curves with `x1 = 0` or `x2 = 1`).
-_DERIVEE_MIN = 1e-12
+_MIN_DERIVATIVE = 1e-12
 
 
-def _cubique(p1: float, p2: float, s: float) -> float:
+def _cubic(p1: float, p2: float, s: float) -> float:
     """Return the Bezier cubic with ends 0 and 1: `3(1-s)^2 s p1 + 3(1-s) s^2 p2 + s^3`.
 
     One formula for `x` and `y` (they differ only by `(p1, p2)`) so the two cannot diverge.
@@ -45,7 +45,7 @@ def _cubique(p1: float, p2: float, s: float) -> float:
     return 3.0 * (1.0 - s) ** 2 * s * p1 + 3.0 * (1.0 - s) * s**2 * p2 + s**3
 
 
-def _derivee(p1: float, p2: float, s: float) -> float:
+def _derivative_at(p1: float, p2: float, s: float) -> float:
     """Return the derivative at `s`: `3(1-s)^2 p1 + 6(1-s)s (p2-p1) + 3s^2 (1-p2)`."""
     return (
         3.0 * (1.0 - s) ** 2 * p1
@@ -54,27 +54,27 @@ def _derivee(p1: float, p2: float, s: float) -> float:
     )
 
 
-def _parametre(x: float, x1: float, x2: float) -> float:
+def _solve_parameter(x: float, x1: float, x2: float) -> float:
     """Return `s` such that `x(s) = x`: Newton-Raphson with a bisection fallback.
 
     The derivative vanishes at the edges when `x1 = 0` or `x2 = 1` (e.g. `ease-out`)
-    and the step would shoot off. A BRACKET `[bas, haut]` is therefore kept; when a
+    and the step would shoot off. A BRACKET `[low, high]` is therefore kept; when a
     step leaves it (or the derivative collapses) bisection takes over, which always
     converges. Same algorithm as browsers (WebKit `UnitBezier`).
     """
-    bas, haut = 0.0, 1.0
+    low, high = 0.0, 1.0
     s = x
-    for _ in range(_MAX_PAS):
-        ecart = _cubique(x1, x2, s) - x
-        if abs(ecart) < _TOLERANCE:
+    for _ in range(_MAX_STEPS):
+        residual = _cubic(x1, x2, s) - x
+        if abs(residual) < _TOLERANCE:
             break
-        if ecart > 0.0:
-            haut = s
+        if residual > 0.0:
+            high = s
         else:
-            bas = s
-        derivee = _derivee(x1, x2, s)
-        suivant = s - ecart / derivee if abs(derivee) > _DERIVEE_MIN else (bas + haut) / 2
-        s = suivant if bas < suivant < haut else (bas + haut) / 2
+            low = s
+        derivative = _derivative_at(x1, x2, s)
+        candidate = s - residual / derivative if abs(derivative) > _MIN_DERIVATIVE else (low + high) / 2
+        s = candidate if low < candidate < high else (low + high) / 2
     return s
 
 
@@ -90,9 +90,9 @@ def _control_points(easing: Easing) -> tuple[float, float, float, float]:
     """
     points = easing if isinstance(easing, tuple) else _NAMED.get(easing)
     if points is None:
-        raise ValueError(f"courbe d'assouplissement inconnue : {easing!r}")
+        raise ValueError(f"unknown easing curve: {easing!r}")
     if not (0.0 <= points[0] <= 1.0 and 0.0 <= points[2] <= 1.0):
-        raise ValueError(f"x1 et x2 doivent rester dans [0, 1] : {points!r}")
+        raise ValueError(f"x1 and x2 must stay within [0, 1]: {points!r}")
     return points
 
 
@@ -110,10 +110,10 @@ def ease(easing: Easing, x: float) -> float:
         return 0.0
     if x >= 1.0:
         return 1.0
-    return _cubique(y1, y2, _parametre(x, x1, x2))
+    return _cubic(y1, y2, _solve_parameter(x, x1, x2))
 
 
-def _racines(a: float, b: float, c: float) -> list[float]:
+def _roots(a: float, b: float, c: float) -> list[float]:
     """Return the REAL roots of `a s^2 + b s + c`, empty if none.
 
     `a = 0` (linear derivative) is handled apart: division by zero is the formula's
@@ -124,8 +124,8 @@ def _racines(a: float, b: float, c: float) -> list[float]:
     discriminant = b * b - 4.0 * a * c
     if discriminant < 0.0:
         return []
-    racine = math.sqrt(discriminant)
-    return [(-b - racine) / (2.0 * a), (-b + racine) / (2.0 * a)]
+    root = math.sqrt(discriminant)
+    return [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)]
 
 
 def ease_range(easing: Easing) -> tuple[float, float]:
@@ -140,12 +140,12 @@ def ease_range(easing: Easing) -> tuple[float, float]:
         ValueError: see `_control_points`. `hold` never gets here.
     """
     _, y1, _, y2 = _control_points(easing)
-    # y'(s)/3 = A s^2 + B s + C: coefficients of the control cubic `y1`, `y2`, expanded once (see `_cubique`).
+    # y'(s)/3 = A s^2 + B s + C: coefficients of the control cubic `y1`, `y2`, expanded once (see `_cubic`).
     a = 1.0 + 3.0 * (y1 - y2)
     b = 2.0 * (y2 - 2.0 * y1)
     c = y1
-    bornes = [0.0, 1.0]
-    bornes.extend(
-        _cubique(y1, y2, s) for s in _racines(a, b, c) if 0.0 < s < 1.0
+    bounds = [0.0, 1.0]
+    bounds.extend(
+        _cubic(y1, y2, s) for s in _roots(a, b, c) if 0.0 < s < 1.0
     )
-    return min(bornes), max(bornes)
+    return min(bounds), max(bounds)

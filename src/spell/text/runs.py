@@ -19,15 +19,15 @@ def itemize(text:str, font_id:str, size:float) -> list[Run]:
     start = 0  # index in `text` of the first character of the current run
 
     runs = []
-    for grappe in _cluster(text):
-        font = font_for(ord(grappe[0]), font_id, size)
+    for grapheme in _cluster(text):
+        font = font_for(ord(grapheme[0]), font_id, size)
         if font != current_font:
             if current_text:
                 runs.append(Run(current_font,current_text,start))
                 start += len(current_text)
-            current_font, current_text = font, grappe
+            current_font, current_text = font, grapheme
         else:
-            current_text += grappe
+            current_text += grapheme
     if current_text:
         # `current_font`, not `font`: the loop may end on a cluster that extended the current run.
         runs.append(Run(current_font, current_text, start))

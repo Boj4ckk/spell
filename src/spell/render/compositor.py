@@ -2,7 +2,7 @@ from typing import Iterator, Optional
 
 import skia
 
-from spell.io.decoder import ferme_tout
+from spell.io.decoder import close_all
 from spell.render.animation import transform_at
 from spell.render.cache import rasterize_cached
 from spell.render.color_key import color_filter
@@ -65,7 +65,7 @@ def _is_identity(transform: Transform) -> bool:
     )
 
 
-def _est_neutre(layer: Layer) -> bool:
+def _is_neutral(layer: Layer) -> bool:
     """Return True when the layer has nothing to say on how its pixels arrive (normal blend, no colour key).
 
     Such a layer must take EXACTLY the former path, not an equivalent one.
@@ -73,7 +73,7 @@ def _est_neutre(layer: Layer) -> bool:
     return layer.blend == 'normal' and layer.color_key is None
 
 
-def _pinceau(layer: Layer, opacity: float) -> Optional[skia.Paint]:
+def _layer_paint(layer: Layer, opacity: float) -> Optional[skia.Paint]:
     """Return the layer's paint, or `None` when nothing needs setting.
 
     `None` rather than a bare `Paint()`: a default paint engages its own resampling
@@ -81,14 +81,14 @@ def _pinceau(layer: Layer, opacity: float) -> Optional[skia.Paint]:
     colour key ACCUMULATE in one paint: the colour filter transforms the source,
     alpha attenuates it, the blend mode decides how it meets the backdrop.
     """
-    reglages = {}
+    settings = {}
     if opacity < 1.0:
-        reglages['Alphaf'] = opacity
+        settings['Alphaf'] = opacity
     if layer.blend != 'normal':
-        reglages['BlendMode'] = BLEND_MODES[layer.blend]
+        settings['BlendMode'] = BLEND_MODES[layer.blend]
     if layer.color_key is not None:
-        reglages['ColorFilter'] = color_filter(layer.color_key)
-    return skia.Paint(**reglages) if reglages else None
+        settings['ColorFilter'] = color_filter(layer.color_key)
+    return skia.Paint(**settings) if settings else None
 
 
 def _push_transform(
@@ -141,7 +141,7 @@ def _draw_raster(
     )
 
 
-def toile(scene: Scene) -> skia.Surface:
+def blank_surface(scene: Scene) -> skia.Surface:
     """Return the output surface, cleared to black: the backdrop to composite onto."""
     surface = skia.Surface(scene.width, scene.height)
     surface.getCanvas().clear(skia.ColorBLACK)
@@ -149,7 +149,7 @@ def toile(scene: Scene) -> skia.Surface:
 
 
 def render_frame(scene:Scene, t:float) -> skia.Image:
-    surface = toile(scene)
+    surface = blank_surface(scene)
     canvas = surface.getCanvas()
 
     for layer in active_layers(t, scene.layers):
@@ -171,7 +171,7 @@ def _place(
     transform = transform_at(layer, t)
     # Opacity, blend and colour key are not geometry: they go through the paint, not the matrix. No paint
     # when the layer is opaque and neutral, keeping the original path unchanged.
-    paint = _pinceau(layer, transform.opacity)
+    paint = _layer_paint(layer, transform.opacity)
     if _is_identity(transform) and raster.scale == 1.0:
         # The image overflows the box when an effect spreads outward: step back by the offset the rasterizer
         # introduced, or the layer would drift by its own margin.
@@ -222,9 +222,9 @@ def _draw_group(
         ValueError: nesting deeper than `MAX_GROUP_DEPTH`.
     """
     if depth > MAX_GROUP_DEPTH:
-        raise ValueError(f"groupes imbriqués trop profondément (> {MAX_GROUP_DEPTH})")
+        raise ValueError(f"groups nested too deeply (> {MAX_GROUP_DEPTH})")
     transform = transform_at(layer, t)
-    if _is_identity(transform) and transform.opacity >= 1.0 and _est_neutre(layer):
+    if _is_identity(transform) and transform.opacity >= 1.0 and _is_neutral(layer):
         _draw_children(canvas, layer, scene_w, scene_h, t, depth)
         return
     canvas.save()
@@ -234,7 +234,7 @@ def _draw_group(
     )
     # The GROUP's paint goes on `saveLayer`: `restore()` recomposes the offscreen surface with it, so a blend
     # or colour key on a group applies to the COMPOSITION of its children, not to each one.
-    canvas.saveLayer(None, _pinceau(layer, transform.opacity))
+    canvas.saveLayer(None, _layer_paint(layer, transform.opacity))
     _draw_children(canvas, layer, scene_w, scene_h, t, depth)
     canvas.restore()  # recompose the offscreen surface with the group paint
     canvas.restore()  # hand the next canvas state the group matrix back
@@ -280,5 +280,5 @@ def frames(scene: Scene) -> Iterator[skia.Image]:
         for k in range(frame_count(scene)):
             yield render_frame(scene, k / scene.fps)
     finally:
-        ferme_tout()
+        close_all()
 

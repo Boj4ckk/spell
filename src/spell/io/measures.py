@@ -13,10 +13,10 @@ import wave
 import numpy as np
 
 
-def _canal(path):
+def _left_channel(path):
     """Return the left channel as float64, the sample rate and the channel count.
 
-    Generic in sample rate, unlike `mire.charge` which pins 48 kHz: these readers
+    Generic in sample rate, unlike `audio_pattern.load` which pins 48 kHz: these readers
     also measure files from elsewhere.
     """
     with wave.open(str(path), "rb") as w:
@@ -27,36 +27,36 @@ def _canal(path):
     return v, sr, ch
 
 
-def positions(path, seuil=0.05) -> dict:
-    """Return the first and last NOTABLE sample (in samples) plus `sr`, `ch`, `n`, `pic`.
+def positions(path, threshold=0.05) -> dict:
+    """Return the first and last NOTABLE sample (in samples) plus `sr`, `ch`, `n`, `peak`.
 
     Args:
-        seuil: fraction of the PEAK, not of full scale (a -20 dBFS edit has no
+        threshold: fraction of the PEAK, not of full scale (a -20 dBFS edit has no
             sample near the 16-bit maximum and would read as silence).
     """
-    v, sr, ch = _canal(path)
-    pic = int(np.abs(v).max()) or 1
-    idx = np.flatnonzero(np.abs(v) > seuil * pic)
+    v, sr, ch = _left_channel(path)
+    peak = int(np.abs(v).max()) or 1
+    idx = np.flatnonzero(np.abs(v) > threshold * peak)
     return {
         "sr": sr,
         "ch": ch,
         "n": len(v),
-        "pic": pic,
-        "premier": int(idx[0]) if idx.size else None,
-        "dernier": int(idx[-1]) if idx.size else None,
+        "peak": peak,
+        "first": int(idx[0]) if idx.size else None,
+        "last": int(idx[-1]) if idx.size else None,
     }
 
 
-def frequence(path) -> float:
+def frequency(path) -> float:
     """Return the dominant pitch in Hz (FFT + parabolic interpolation).
 
     The window is taken at the MIDDLE of the file: attacks are not pitch. Returns
     `nan` if the segment is under 512 samples (a zero would pose as a pitch).
     """
-    v, sr, _ = _canal(path)
+    v, sr, _ = _left_channel(path)
     m = len(v) // 2
-    demi = min(m, sr // 4)
-    seg = v[m - demi : m + demi]
+    half = min(m, sr // 4)
+    seg = v[m - half : m + half]
     if len(seg) < 512:
         return float("nan")
     seg = seg * np.hanning(len(seg))
@@ -71,7 +71,7 @@ def frequence(path) -> float:
     return float((k + d) * sr / len(seg))
 
 
-def derivee(path) -> dict:
+def derivative(path) -> dict:
     """Return the largest first derivative, its sample, the median and their ratio.
 
     The oracle for CLICKS: a splice joins pieces whose phases need not match, giving
@@ -81,31 +81,32 @@ def derivee(path) -> dict:
     floors the denominator: a constant signal has a zero median derivative, and an
     infinite ratio would fail every comparison (`nan` satisfies no inequality).
     """
-    v, _, _ = _canal(path)
+    v, _, _ = _left_channel(path)
     d = np.abs(np.diff(v))
     k = int(np.argmax(d))
     med = float(np.median(d))
     return {
         "max": float(d[k]),
-        "mediane": med,
-        "rapport": float(d[k] / max(med, 1e-9)),
+        "median": med,
+        "ratio": float(d[k] / max(med, 1e-9)),
         "sample": k,
     }
 
 
-def attaques(path, seuil=0.3) -> list[int]:
-    """Return attack positions in samples: RISING crossings of `seuil` (fraction of the peak) on the absolute envelope.
+def attacks(path, threshold=0.3) -> list[int]:
+    """Return attack positions in samples: RISING crossings of `threshold` (fraction of the peak) on the
+    absolute envelope.
 
     The transient oracle: time stretching (WSOLA, `atempo`) swallows or doubles some.
     """
-    v, _, _ = _canal(path)
+    v, _, _ = _left_channel(path)
     e = np.abs(v)
-    au = e > seuil * e.max()
-    b = np.flatnonzero(np.diff(au.astype(np.int8)) == 1) + 1
+    above = e > threshold * e.max()
+    b = np.flatnonzero(np.diff(above.astype(np.int8)) == 1) + 1
     return [int(x) for x in b]
 
 
-def sonde(path, flux: str = "a:0") -> dict:
+def probe_audio(path, stream: str = "a:0") -> dict:
     """Return what the CONTAINER announces for an audio stream, not what a wav would say.
 
     ffprobe gives no `nb_samples` for AAC: the exact count is `duration_ts x
@@ -115,11 +116,11 @@ def sonde(path, flux: str = "a:0") -> dict:
     378 ms would pass; `start_pts` there says whether `asetpts` worked.
 
     Raises:
-        ValueError: no such stream `flux`.
+        ValueError: no such stream `stream`.
     """
-    lu = json.loads(subprocess.run(
+    probed = json.loads(subprocess.run(
         [
-            "ffprobe", "-v", "error", "-select_streams", flux,
+            "ffprobe", "-v", "error", "-select_streams", stream,
             "-show_entries",
             "stream=codec_name,sample_rate,channels,duration_ts,time_base,"
             "start_pts,start_time,duration",
@@ -127,9 +128,9 @@ def sonde(path, flux: str = "a:0") -> dict:
         ],
         capture_output=True, check=True, text=True,
     ).stdout)
-    if not lu["streams"]:
-        raise ValueError(f"{path} : aucune piste {flux}")
-    s = lu["streams"][0]
+    if not probed["streams"]:
+        raise ValueError(f"{path}: no stream {stream}")
+    s = probed["streams"][0]
     num, den = (int(x) for x in s["time_base"].split("/"))
     dts = int(s.get("duration_ts") or 0)
     sr = int(s.get("sample_rate") or 0)
@@ -139,7 +140,7 @@ def sonde(path, flux: str = "a:0") -> dict:
         "channels": int(s.get("channels") or 0),
         "duration_ts": dts,
         "time_base": s["time_base"],
-        "duree_sample": round(dts * num / den * sr) if sr else 0,
+        "duration_samples": round(dts * num / den * sr) if sr else 0,
         "start_pts": int(s["start_pts"]) if s.get("start_pts") is not None else None,
         "start_time": float(s["start_time"]) if s.get("start_time") is not None else None,
     }

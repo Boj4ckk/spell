@@ -74,7 +74,7 @@ def _font(path: str, size: float) -> Font:
 def _base_path(font_id:str) -> str:
     path = get_font_path(font_id)
     if path is None:
-        raise ValueError(f"police inconnue : {font_id!r}")
+        raise ValueError(f"unknown font: {font_id!r}")
     return path
 
 

@@ -32,9 +32,9 @@ def _line_spans(text: str) -> list[tuple[int, int]]:
     The box width is unknown, so a `line` unit is a typed line, not a laid-out one.
     """
     spans, at = [], 0
-    for paragraphe in text.split("\n"):
-        spans.append((at, at + len(paragraphe)))
-        at += len(paragraphe) + 1  # +1 for the consumed newline
+    for paragraph in text.split("\n"):
+        spans.append((at, at + len(paragraph)))
+        at += len(paragraph) + 1  # +1 for the consumed newline
     return spans
 
 
@@ -118,19 +118,19 @@ def weights(
     Lottie); bounds outside [0, 1] clamp, so an open window covers the whole text.
     """
     f0, f1 = (start, end) if start <= end else (end, start)
-    profil = _SHAPES[shape]
-    return [profil(_center(i, count) - offset, f0, f1) for i in range(count)]
+    profile = _SHAPES[shape]
+    return [profile(_center(i, count) - offset, f0, f1) for i in range(count)]
 
 
 # ── selector and animator at an instant ──
 
 
-def _track(piste: list[Keyframe] | None, t: float, defaut: float) -> float:
-    """Return a selector track's value at `t` (relative to the layer), or `defaut` if None.
+def _track(track: list[Keyframe] | None, t: float, default: float) -> float:
+    """Return a selector track's value at `t` (relative to the layer), or `default` if None.
 
     Same interpolator as `Animation` tracks.
     """
-    return _value_at(piste, t) if piste else defaut
+    return _value_at(track, t) if track else default
 
 
 def selector_at(selector: RangeSelector, t: float) -> tuple[float, float, float]:
@@ -150,18 +150,18 @@ def unit_weights(
     The selector's complete answer: which characters each unit covers and how much.
     The rasterizer adds the pivot (ink, geometry) itself.
     """
-    bordures = spans(text, animator.selector.unit)
+    unit_spans = spans(text, animator.selector.unit)
     start, end, offset = selector_at(animator.selector, t)
-    poids = weights(len(bordures), start, end, offset, animator.selector.shape)
-    return list(zip(bordures, poids))
+    weight_list = weights(len(unit_spans), start, end, offset, animator.selector.shape)
+    return list(zip(unit_spans, weight_list))
 
 
 def animated_values(animator: TextAnimator, t: float) -> dict[str, float]:
     """Return the ANIMATED value of each animator track at `t`."""
     return {
-        prop: _value_at(piste, t)
-        for prop, piste in animator.tracks.items()
-        if piste
+        prop: _value_at(track, t)
+        for prop, track in animator.tracks.items()
+        if track
     }
 
 
@@ -177,10 +177,10 @@ def unit_transform(values: dict[str, float], weight: float) -> Transform:
     Anchors are absent: the unit's pivot is its ink, known only to the rasterizer.
     """
     tf = Transform()
-    for prop, animee in values.items():
+    for prop, animated in values.items():
         base = NEUTRAL.get(prop)
         if base is not None:
-            setattr(tf, prop, base + (animee - base) * weight)
+            setattr(tf, prop, base + (animated - base) * weight)
     return tf
 
 
@@ -207,8 +207,8 @@ def caret_char(text: str, unit: str, index: int) -> int | None:
     the position AFTER the last unit, which no character designates: the rasterizer
     translates it from the line advance.
     """
-    bordures = spans(text, unit)
-    return bordures[index][0] if index < len(bordures) else None
+    unit_spans = spans(text, unit)
+    return unit_spans[index][0] if index < len(unit_spans) else None
 
 
 def caret_position(caret, t: float) -> float:
@@ -224,10 +224,10 @@ def glyph_units(
     Spans are disjoint and increasing, so a bisection on their starts suffices; a
     character outside every unit (`char_no_space`, `word` spaces) stays at rest.
     """
-    debuts = [span[0] for span, _ in span_list]
+    starts = [span[0] for span, _ in span_list]
     chosen: list[int | None] = []
     for index in indices:
-        i = bisect_right(debuts, index) - 1
+        i = bisect_right(starts, index) - 1
         inside = i >= 0 and index < span_list[i][0][1]
         chosen.append(i if inside else None)
     return chosen

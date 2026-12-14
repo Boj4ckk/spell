@@ -41,11 +41,11 @@ def rect(x, y, w, h, z, color, opacity=1.0, transform=None) -> Layer:
     )
 
 
-def groupe(children, transform=None, x=0.0, y=0.0, w=100.0, h=100.0,
+def group(children, transform=None, x=0.0, y=0.0, w=100.0, h=100.0,
            z=0, start=0.0, end=99.0) -> Layer:
     """Return a group layer holding `children`, and the box that carries its pivot."""
     return Layer(
-        id="groupe", kind="group", z=z, start=start, end=end,
+        id="group_layer", kind="group", z=z, start=start, end=end,
         x=x, y=y, width=w, height=h,
         content=GroupContent(children=list(children)),
         transform=transform or Transform(),

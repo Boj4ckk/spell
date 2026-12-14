@@ -9,7 +9,7 @@ render instants and the interpolator would have to work (exact parity lost).
 import math
 
 
-def grille(start: float, end: float, fps: float) -> list[tuple[int, float]]:
+def grid(start: float, end: float, fps: float) -> list[tuple[int, float]]:
     """Return `(k, relative_time)` for each frame where a layer `[start, end)` is active.
 
     Args:
@@ -25,9 +25,9 @@ def grille(start: float, end: float, fps: float) -> list[tuple[int, float]]:
         ValueError: `fps <= 0` or `end <= start`.
     """
     if fps <= 0:
-        raise ValueError(f"fps doit être > 0 (images par seconde), reçu {fps!r}")
+        raise ValueError(f"fps must be > 0 (frames per second), got {fps!r}")
     if end <= start:
-        raise ValueError(f"end ({end}) doit dépasser start ({start}), en secondes")
+        raise ValueError(f"end ({end}) must exceed start ({start}), in seconds")
     k0 = max(0, math.floor(start * fps) - 1)
     k1 = math.floor(end * fps) + 1
     return [(k, k / fps - start) for k in range(k0, k1 + 1) if start <= k / fps < end]

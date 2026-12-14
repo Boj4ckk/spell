@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Union
 
-Chemin = Union[str, Path]
+StrPath = Union[str, Path]
 
 SAMPLE_RATE = 48000
 # Audio intermediate format: PCM, NEVER ADTS. ADTS has no field for the AAC encoder priming,
@@ -45,12 +45,12 @@ class Clip:
     gain: float = 1.0
 
     @property
-    def duree(self) -> int:
+    def duration(self) -> int:
         """Timeline length of the clip, in samples."""
         return self.end_sample - self.start_sample
 
 
-def est_audible(clip: Clip) -> bool:
+def is_audible(clip: Clip) -> bool:
     """Return False for a clip that is not audio: zero gain, or zero/negative duration.
 
     A scene whose clips are ALL inaudible must yield an EMPTY plan, or a muxing pass
@@ -71,34 +71,34 @@ class Plan:
     clips: tuple[Clip, ...]
 
     @property
-    def est_vide(self) -> bool:
+    def is_empty(self) -> bool:
         return not self.clips
 
 
-def planifie(clips: Iterable[Clip]) -> Plan:
+def build_plan(clips: Iterable[Clip]) -> Plan:
     """Drop inaudible clips and return the plan; an empty list gives an empty plan."""
-    return Plan(tuple(clip for clip in clips if est_audible(clip)))
+    return Plan(tuple(clip for clip in clips if is_audible(clip)))
 
 
-def _filtres(clip: Clip) -> str:
+def _filters(clip: Clip) -> str:
     """Return the `atrim` + `apad` + `asetpts` chain of one clip, in samples.
 
-    The `atrim` end is `source_start_sample + duree`: the window read in the SOURCE,
+    The `atrim` end is `source_start_sample + duration`: the window read in the SOURCE,
     not the timeline window; mixing them reads the wrong piece without raising.
     `apad=whole_len` sets a MINIMUM length: no-op if the source is long enough, else
     EXACT silence. Real sources can be short (928 ms seen).
     """
-    debut = clip.source_start_sample
-    fin = debut + clip.duree
+    start = clip.source_start_sample
+    end = start + clip.duration
     return (
-        f"atrim=start_sample={debut}:end_sample={fin},"
-        f"apad=whole_len={clip.duree},"
+        f"atrim=start_sample={start}:end_sample={end},"
+        f"apad=whole_len={clip.duration},"
         f"asetpts=PTS-STARTPTS"
     )
 
 
-def commande(plan: Plan, sortie: Chemin) -> list[str]:
-    """Return the ffmpeg arguments that write the PCM audio track to `sortie`.
+def build_command(plan: Plan, output: StrPath) -> list[str]:
+    """Return the ffmpeg arguments that write the PCM audio track to `output`.
 
     One clip never goes through `concat`; several clips do. No `shell=True`: a path
     with a space is never reinterpreted.
@@ -107,12 +107,12 @@ def commande(plan: Plan, sortie: Chemin) -> list[str]:
         ValueError: empty plan (no command; keep the silent short-circuit).
         NotImplementedError: any clip with `gain != 1.0`.
     """
-    if plan.est_vide:
-        raise ValueError("un plan vide n'a pas de commande : garder le muet")
+    if plan.is_empty:
+        raise ValueError("an empty plan has no command: keep the silent short-circuit")
     for clip in plan.clips:
         if clip.gain != 1.0:
             raise NotImplementedError(
-                f"gain {clip.gain} : l'application du gain est l'étape 4"
+                f"gain {clip.gain}: applying the gain is step 4"
             )
     base = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     if len(plan.clips) == 1:
@@ -121,21 +121,21 @@ def commande(plan: Plan, sortie: Chemin) -> list[str]:
             *base,
             "-i", str(clip.path),
             "-vn",  # a PCM output carries only audio: skip the video
-            "-af", _filtres(clip),
+            "-af", _filters(clip),
             "-c:a", PCM,
-            str(sortie),
+            str(output),
         ]
     return [
         *base,
         *(arg for clip in plan.clips for arg in ("-i", str(clip.path))),
-        "-filter_complex", _graphe(plan),
-        "-map", "[sortie]",
+        "-filter_complex", _graph(plan),
+        "-map", "[out]",
         "-c:a", PCM,
-        str(sortie),
+        str(output),
     ]
 
 
-def _graphe(plan: Plan) -> str:
+def _graph(plan: Plan) -> str:
     """Return the graph of N clips: one chain per clip, then `concat n=N v=0 a=1`.
 
     The joint is HARD (no fade, no overlap): bounds are integer samples and the
@@ -144,23 +144,23 @@ def _graphe(plan: Plan) -> str:
     clip reads its own `-i`: sharing one would need an `asplit` for nothing.
     """
     n = len(plan.clips)
-    chaines = [f"[{k}:a]{_filtres(clip)}[a{k}]" for k, clip in enumerate(plan.clips)]
-    entrees = "".join(f"[a{k}]" for k in range(n))
-    return ";".join([*chaines, f"{entrees}concat=n={n}:v=0:a=1[sortie]"])
+    chains = [f"[{k}:a]{_filters(clip)}[a{k}]" for k, clip in enumerate(plan.clips)]
+    inputs = "".join(f"[a{k}]" for k in range(n))
+    return ";".join([*chains, f"{inputs}concat=n={n}:v=0:a=1[out]"])
 
 
-def ecrit(plan: Plan, sortie: Chemin) -> Path:
-    """Run `commande` and return the written path.
+def write_audio(plan: Plan, output: StrPath) -> Path:
+    """Run `build_command` and return the written path.
 
     Raises:
         RuntimeError: ffmpeg fails (stderr included, so a failed pass is never silent).
     """
-    args = commande(plan, sortie)
-    fait = subprocess.run(args, capture_output=True, check=False)
-    if fait.returncode:
+    args = build_command(plan, output)
+    completed = subprocess.run(args, capture_output=True, check=False)
+    if completed.returncode:
         raise RuntimeError(
-            f"{args[0]} a rendu {fait.returncode}\n"
-            f"  commande : {' '.join(args)}\n"
-            f"{fait.stderr.decode(errors='replace').strip()}"
+            f"{args[0]} returned {completed.returncode}\n"
+            f"  command: {' '.join(args)}\n"
+            f"{completed.stderr.decode(errors='replace').strip()}"
         )
-    return Path(sortie)
+    return Path(output)

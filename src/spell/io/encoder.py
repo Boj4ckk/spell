@@ -17,7 +17,7 @@ from spell.io import audio as plan_audio
 from spell.render.compositor import frames
 from spell.scene import Scene
 
-Chemin = Union[str, Path]
+StrPath = Union[str, Path]
 
 # Format of the PIPE and of the encoded track: the SAME, so nothing converts between them.
 # `skia.Image.tobytes()` returns the surface's native bytes, measured premultiplied `kBGRA_8888`, and is
@@ -39,19 +39,19 @@ BYTES_PER_PIXEL = 4
 
 # AAC bitrate is DECLARED: leaving it unset inherits the encoder default, which can change without a
 # line of this repo moving. 192 kb/s is comfortable for 48 kHz stereo; the only place AAC is encoded.
-DEBIT_AAC = "192k"
+AAC_BITRATE = "192k"
 
 
 class EncoderError(RuntimeError):
     """An ffmpeg failure, CARRYING its stderr: a silent encoder failure leaves a truncated file nobody notices."""
 
 
-def _echec(args: list[str], code: int, erreur: bytes) -> EncoderError:
+def _failure(args: list[str], code: int, stderr: bytes) -> EncoderError:
     """Return the exception of a failed call: the command, then ffmpeg's complaint."""
     return EncoderError(
-        f"{args[0]} a rendu {code}\n"
-        f"  commande : {' '.join(args)}\n"
-        f"{erreur.decode(errors='replace').strip()}"
+        f"{args[0]} returned {code}\n"
+        f"  command: {' '.join(args)}\n"
+        f"{stderr.decode(errors='replace').strip()}"
     )
 
 
@@ -64,12 +64,12 @@ def _capture(args: list[str]) -> bytes:
     """
     done = subprocess.run(args, capture_output=True, check=False)
     if done.returncode:
-        raise _echec(args, done.returncode, done.stderr)
+        raise _failure(args, done.returncode, done.stderr)
     return done.stdout
 
 
 def _command(
-    scene: Scene, path: Chemin, codec: str, pixel_format: str
+    scene: Scene, path: StrPath, codec: str, pixel_format: str
 ) -> list[str]:
     """Return the encode command, isolated so an error message can show it.
 
@@ -90,15 +90,15 @@ def _command(
     ]
 
 
-def _plan_audio(scene: Scene) -> plan_audio.Plan:
+def _audio_plan(scene: Scene) -> plan_audio.Plan:
     """Translate `scene.audio` into an audio plan, one plan `Clip` per `AudioClip`.
 
     The encoder orchestrates both sides, so the `audio` module never knows `Scene`.
-    Inaudible clips (zero gain or duration) are filtered by `planifie`: a scene whose
+    Inaudible clips (zero gain or duration) are filtered by `build_plan`: a scene whose
     clips are all inaudible gives an EMPTY plan, treated as no audio (silent
     short-circuit included).
     """
-    return plan_audio.planifie(
+    return plan_audio.build_plan(
         plan_audio.Clip(
             path=c.path,
             start_sample=c.start_sample,
@@ -111,7 +111,7 @@ def _plan_audio(scene: Scene) -> plan_audio.Plan:
 
 
 def _encode_video(
-    scene: Scene, path: Chemin, codec: str, pixel_format: str
+    scene: Scene, path: StrPath, codec: str, pixel_format: str
 ) -> Path:
     """Encode the WHOLE scene, silent, into `path`.
 
@@ -138,13 +138,13 @@ def _encode_video(
         finally:
             with contextlib.suppress(BrokenPipeError):
                 proc.stdin.close()
-        erreur = proc.stderr.read()
+        stderr = proc.stderr.read()
     if proc.returncode:
-        raise _echec(args, proc.returncode, erreur)
+        raise _failure(args, proc.returncode, stderr)
     return Path(path)
 
 
-def _commande_mux(video: Chemin, audio: Chemin, path: Chemin) -> list[str]:
+def _mux_command(video: StrPath, audio: StrPath, path: StrPath) -> list[str]:
     """Return the mux command: the silent video and its audio track joined.
 
     `-c:v copy` re-encodes nothing, so the video track bytes equal the silent render
@@ -159,14 +159,14 @@ def _commande_mux(video: Chemin, audio: Chemin, path: Chemin) -> list[str]:
         "-map", "0:v:0",
         "-map", "1:a:0",
         "-c:v", "copy",
-        "-c:a", "aac", "-b:a", DEBIT_AAC,
+        "-c:a", "aac", "-b:a", AAC_BITRATE,
         str(path),
     ]
 
 
 def encode(
     scene: Scene,
-    path: Chemin,
+    path: StrPath,
     *,
     codec: str = "ffv1",
     pixel_format: str = "yuv420p",
@@ -183,15 +183,15 @@ def encode(
     `-an` and no mux pass. With audio: silent video, then audio track, then `-c:v copy`
     mux; an audio failure does not recompute frames, which cost 12x the audio.
     """
-    plan = _plan_audio(scene)
-    if plan.est_vide:
+    plan = _audio_plan(scene)
+    if plan.is_empty:
         return _encode_video(scene, path, codec, pixel_format)
-    return _encode_avec_audio(scene, path, codec, pixel_format, plan)
+    return _encode_with_audio(scene, path, codec, pixel_format, plan)
 
 
-def _encode_avec_audio(
+def _encode_with_audio(
     scene: Scene,
-    path: Chemin,
+    path: StrPath,
     codec: str,
     pixel_format: str,
     plan: plan_audio.Plan,
@@ -202,19 +202,19 @@ def _encode_avec_audio(
     can only copy what `path`'s container can carry.
     """
     path = Path(path)
-    travail = Path(tempfile.mkdtemp(prefix="spell-audio-"))
+    work_dir = Path(tempfile.mkdtemp(prefix="spell-audio-"))
     try:
-        video = travail / f"video{path.suffix}"
-        audio = travail / "audio.wav"
+        video = work_dir / f"video{path.suffix}"
+        audio = work_dir / "audio.wav"
         _encode_video(scene, video, codec, pixel_format)
-        plan_audio.ecrit(plan, audio)
-        _capture(_commande_mux(video, audio, path))
+        plan_audio.write_audio(plan, audio)
+        _capture(_mux_command(video, audio, path))
     finally:
-        shutil.rmtree(travail, ignore_errors=True)
+        shutil.rmtree(work_dir, ignore_errors=True)
     return path
 
 
-def extract_frame(path: Chemin, scene: Scene, index: int) -> bytes:
+def extract_frame(path: StrPath, scene: Scene, index: int) -> bytes:
     """Return the `bgr0` bytes of frame `index`, RE-EXTRACTED from the container.
 
     Re-reading the video rather than trusting what was written is the point of the
@@ -226,7 +226,7 @@ def extract_frame(path: Chemin, scene: Scene, index: int) -> bytes:
         EncoderError: byte count differs from `width * height * 4` (a short decode
             does not raise by itself and a truncated comparison would pass).
     """
-    octets = _capture([
+    raw_bytes = _capture([
         "ffmpeg", "-hide_banner", "-loglevel", "error",
         "-i", str(path),
         "-vf", f"trim=start_frame={index}:end_frame={index + 1}",
@@ -235,22 +235,22 @@ def extract_frame(path: Chemin, scene: Scene, index: int) -> bytes:
         "-pix_fmt", PIXEL_FORMAT,
         "-",
     ])
-    attendu = scene.width * scene.height * BYTES_PER_PIXEL
-    if len(octets) != attendu:
+    expected = scene.width * scene.height * BYTES_PER_PIXEL
+    if len(raw_bytes) != expected:
         raise EncoderError(
-            f"frame {index} : {len(octets)} octets ré-extraits, {attendu} attendus"
+            f"frame {index}: {len(raw_bytes)} bytes re-extracted, {expected} expected"
         )
-    return octets
+    return raw_bytes
 
 
-def probe(path: Chemin) -> dict:
+def probe(path: StrPath) -> dict:
     """Return what the CONTAINER announces: `frames`, `fps`, `duration` (seconds), `pix_fmt`, `width`, `height`.
 
     `-count_frames` decodes to count rather than read the header (a header count
     does not prove the frames are there). Duration comes from the container: an ffv1
     stream in Matroska does not always carry its own.
     """
-    lu = json.loads(_capture([
+    probed = json.loads(_capture([
         "ffprobe", "-v", "error",
         "-select_streams", "v:0",
         "-count_frames",
@@ -259,13 +259,13 @@ def probe(path: Chemin) -> dict:
         "-of", "json",
         str(path),
     ]))
-    flux = lu["streams"][0]
-    num, den = (int(n) for n in flux["r_frame_rate"].split("/"))
+    stream = probed["streams"][0]
+    num, den = (int(n) for n in stream["r_frame_rate"].split("/"))
     return {
-        "frames": int(flux["nb_read_frames"]),
+        "frames": int(stream["nb_read_frames"]),
         "fps": num / den,
-        "duration": float(lu["format"]["duration"]),
-        "pix_fmt": flux["pix_fmt"],
-        "width": int(flux["width"]),
-        "height": int(flux["height"]),
+        "duration": float(probed["format"]["duration"]),
+        "pix_fmt": stream["pix_fmt"],
+        "width": int(stream["width"]),
+        "height": int(stream["height"]),
     }

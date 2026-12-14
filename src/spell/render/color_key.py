@@ -34,48 +34,48 @@ V_601 = (0.500000, -0.418688, -0.081312)
 
 # Below this a key counts as NEUTRAL: 1/255, the quantum of an 8-bit channel; a key with less chroma
 # has no measurable direction and dividing by its norm gives absurd thresholds.
-CHROMA_PLANCHER = 1.0 / 255.0
+CHROMA_FLOOR = 1.0 / 255.0
 
 # `main(half4)` receives a PREMULTIPLIED colour (measured: pure red at alpha 0.5 arrives as `r = 0.5`,
 # not 1.0). Hence unpremultiply on entry and re-premultiply on exit: measuring chroma on premultiplied
 # colour would pull translucent pixels toward neutral and eat anti-aliased edges.
 SKSL = """
-uniform float4 cle;        // (u, v, ‖chroma‖, inutilisé)
-uniform float tolerance;   // fraction de ‖chroma‖ : en-dessous, c'est le fond
-uniform float softness;    // largeur de la rampe au-delà de `tolerance`
-uniform float despill;     // part de la dominante retirée aux pixels gardés
+uniform float4 key_color;  // (u, v, ‖chroma‖, unused)
+uniform float tolerance;   // fraction of ‖chroma‖: below it, the pixel is background
+uniform float softness;    // width of the ramp beyond `tolerance`
+uniform float despill;     // share of the dominant cast removed from kept pixels
 
-half4 main(half4 entree) {
-    float a = float(entree.a);
+half4 main(half4 in_color) {
+    float a = float(in_color.a);
     if (a <= 0.0) {
-        return entree;
+        return in_color;
     }
-    float3 rgb = float3(entree.rgb) / a;
+    float3 rgb = float3(in_color.rgb) / a;
     float2 chroma = float2(
         dot(rgb, float3(%(u)r, %(u2)r, %(u3)r)),
         dot(rgb, float3(%(v)r, %(v2)r, %(v3)r))
     );
-    // Divisée par la norme de la clef : c'est CE dénominateur qui rend le
-    // réglage indépendant de la saturation de la clef.
-    float distance = length(chroma - cle.xy) / cle.z;
-    float couverture = clamp(
+    // Divided by the norm of the key: THIS denominator makes the setting
+    // independent of the key's saturation.
+    float distance = length(chroma - key_color.xy) / key_color.z;
+    float coverage = clamp(
         (distance - tolerance) / max(softness, 1e-6), 0.0, 1.0
     );
-    // La dominante résiduelle est la projection de la chroma du pixel sur celle
-    // de la clef. Bornée à 0 : une chroma OPPOSÉE à la clef (du magenta sous une
-    // clef verte) n'a rien à voir avec elle, et la renforcer serait absurde.
-    float2 direction = cle.xy / cle.z;
+    // The residual cast is the projection of the pixel's chroma onto that
+    // of the key. Clamped at 0: a chroma OPPOSITE to the key (magenta under a
+    // green key) has nothing to do with it, and strengthening it would be absurd.
+    float2 direction = key_color.xy / key_color.z;
     float part = max(dot(chroma, direction), 0.0) * despill;
     float du = -part * direction.x;
     float dv = -part * direction.y;
-    // L'inverse de BT.601 à luminance CONSTANTE : on ne rend que le delta de
-    // chrominance, donc la fumée se dévertit sans changer de clarté.
+    // The inverse of BT.601 at CONSTANT luminance: only the chrominance delta
+    // is applied, so the smoke is de-greened without changing lightness.
     rgb = clamp(
         rgb + float3(1.402 * dv, -0.344136 * du - 0.714136 * dv, 1.772 * du),
         0.0, 1.0
     );
-    float sortie = a * couverture;
-    return half4(half3(rgb * sortie), half(sortie));
+    float out_alpha = a * coverage;
+    return half4(half3(rgb * out_alpha), half(out_alpha));
 }
 """ % {
     "u": U_601[0], "u2": U_601[1], "u3": U_601[2],
@@ -103,25 +103,25 @@ def chroma(color: str) -> tuple[float, float]:
     )
 
 
-def distance_relative(color: str, cle: str) -> float:
-    """Return the normalized distance of `color` to the key `cle`.
+def distance_relative(color: str, key_color: str) -> float:
+    """Return the normalized distance of `color` to the key `key_color`.
 
     0 on the key itself and exactly 1.0 on ANY neutral pixel, whatever the key's
     saturation. The shader is the per-pixel translation of this formula.
     """
-    cu, cv = chroma(cle)
+    cu, cv = chroma(key_color)
     pu, pv = chroma(color)
     return ((pu - cu) ** 2 + (pv - cv) ** 2) ** 0.5 / (cu * cu + cv * cv) ** 0.5
 
 
 @lru_cache(maxsize=1)
-def _effet() -> skia.RuntimeEffect:
+def _runtime_effect() -> skia.RuntimeEffect:
     """Return the compiled shader, once per process (recompiling SkSL per frame would cost more than filtering)."""
     return skia.RuntimeEffect.MakeForColorFilter(skia.String(SKSL))
 
 
 @lru_cache(maxsize=32)
-def _filtre(
+def _cached_filter(
     color: str, tolerance: float, softness: float, despill: float
 ) -> skia.ColorFilter:
     """Return the `ColorFilter` for one key, memoised on its four settings.
@@ -134,25 +134,25 @@ def _filtre(
             distance used as denominator does not exist.
     """
     cu, cv = chroma(color)
-    norme = (cu * cu + cv * cv) ** 0.5
-    if norme < CHROMA_PLANCHER:
+    norm = (cu * cu + cv * cv) ** 0.5
+    if norm < CHROMA_FLOOR:
         raise ValueError(
-            f"clef d'incrustation NEUTRE ({color!r}) : sa chroma est nulle, donc "
-            "la distance clef-neutre qui sert de dénominateur aux seuils relatifs "
-            "n'existe pas. Choisir une couleur saturée."
+            f"NEUTRAL key color ({color!r}): its chroma is zero, so "
+            "the key-to-neutral distance used as the denominator of the relative thresholds "
+            "does not exist. Choose a saturated color."
         )
     # TIGHT packing, checked by measurement: a `float4` followed by three `float` is 28 bytes, so no
-    # alignment padding slips in. The 4th float of `cle` completes the `float4` and is unread.
-    uniformes = struct.pack(
-        "<7f", cu, cv, norme, 0.0, tolerance, softness, despill
+    # alignment padding slips in. The 4th float of `key_color` completes the `float4` and is unread.
+    uniforms = struct.pack(
+        "<7f", cu, cv, norm, 0.0, tolerance, softness, despill
     )
     # `copy=True` is REQUIRED and its absence does not raise: `skia.Data(buf)` BORROWS the buffer (binding
     # default). The local `bytes` would be freed on return while the cached filter survives, and the shader
     # would read dead memory. Measured before the fix: ALL uniforms read zero, coverage fell to zero and the
     # key silently erased the whole image.
-    return _effet().makeColorFilter(skia.Data(uniformes, copy=True))
+    return _runtime_effect().makeColorFilter(skia.Data(uniforms, copy=True))
 
 
 def color_filter(key: ColorKey) -> skia.ColorFilter:
     """Return the Skia filter of a `ColorKey`; the module's only entry point."""
-    return _filtre(key.color, key.tolerance, key.softness, key.despill)
+    return _cached_filter(key.color, key.tolerance, key.softness, key.despill)
