@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 *.egg-info/
 dist/
+
+# Cahiers de chantier : des specs de travail, pas de la doc de bibliotheque.
+# `docs/` lui-meme reste libre : mkdocs et sphinx attendent tous deux ce chemin.
+docs/chantier/
