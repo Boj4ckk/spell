@@ -1,9 +1,22 @@
 """spell — bibliothèque de montage vidéo extraite du compositeur de HiLite.
 
-Façade publique : le modèle de scène, le rendu d'une frame, l'encodage. Pas de
-`build/` : il n'existe pas encore.
+Façade publique : le modèle de scène, le sucre de `build/`, le rendu d'une frame,
+l'encodage.
 """
 
+from .build import (
+    clip,
+    image,
+    pulse,
+    shake,
+    shake_zoom,
+    solid,
+    stack,
+    title,
+    zoom_in,
+    zoom_out,
+    zoom_punch,
+)
 from .io import encode
 from .render import render_frame
 from .scene import (
@@ -41,4 +54,6 @@ __all__ = [  # noqa: RUF022  (modèle de scène, puis rendu, puis encodage)
     "SourceZone", "Stroke", "Style", "TextAnimator", "TitleContent",
     "Transform", "VideoContent", "Word",
     "render_frame", "encode",
+    "clip", "image", "pulse", "shake", "shake_zoom", "solid", "stack", "title",
+    "zoom_in", "zoom_out", "zoom_punch",
 ]
