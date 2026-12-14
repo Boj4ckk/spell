@@ -4,6 +4,8 @@ Façade publique : le modèle de scène, le sucre de `build/`, le rendu d'une fr
 l'encodage.
 """
 
+from importlib.metadata import PackageNotFoundError, version
+
 from .build import (
     clip,
     image,
@@ -47,6 +49,13 @@ from .scene import (
     Word,
 )
 
+# Source unique : les métadonnées du paquet installé (`pyproject.toml`). Hors
+# installation (sources lues sans `pip install`), l'import ne doit pas planter.
+try:
+    __version__ = version("spell")
+except PackageNotFoundError:
+    __version__ = "0+unknown"
+
 __all__ = [  # noqa: RUF022  (modèle de scène, puis rendu, puis encodage)
     "Animation", "AudioClip", "Background", "Caret", "ColorKey", "Glow",
     "GradientFill", "GroupContent", "ImageContent", "Keyframe", "Layer",
@@ -56,4 +65,5 @@ __all__ = [  # noqa: RUF022  (modèle de scène, puis rendu, puis encodage)
     "render_frame", "encode",
     "clip", "image", "pulse", "shake", "shake_zoom", "solid", "stack", "title",
     "zoom_in", "zoom_out", "zoom_punch",
+    "__version__",
 ]

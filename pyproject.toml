@@ -1,9 +1,27 @@
 [project]
 # `spell` est un nom de marque-place : le propriétaire tranchera.
 name = "spell"
-version = "0.0.0"
+version = "0.1.0"
 description = "Bibliothèque de montage vidéo (rastérisation Skia, texte HarfBuzz) extraite du compositeur de HiLite."
+readme = "README.md"
+# Borne basse VÉRIFIÉE : la suite complète a tourné sur 3.11, 3.12, 3.13, 3.14 et 3.15
+# (136 passés chacune). Aucune borne haute : aucune version supérieure n'existe à tester.
 requires-python = ">=3.11"
+keywords = ["video", "skia", "harfbuzz", "typography", "ffmpeg", "rendering"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Multimedia :: Video",
+    "Typing :: Typed",
+]
 # Ni pydantic ni Pillow : le cœur n'en veut pas.
 dependencies = [
     "skia-python>=144.1",
@@ -11,6 +29,9 @@ dependencies = [
     "numpy",
     "regex",
 ]
+
+[project.urls]
+Repository = "https://github.com/Boj4ckk/spell"
 
 [build-system]
 requires = ["hatchling"]

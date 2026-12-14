@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - 2026-12-14
+
+First versioned state. No git tag is attached yet.
+
+### Added
+
+- Declarative scene model: 25 dataclasses split across 6 modules (`scene/`),
+  checked field by field (117 fields) against the code they were extracted
+  from, plus the shared math in `contracts/` (`frame_state` identical on 6,720
+  tuples).
+- Rendering engine moved as is: `render/` (composition, Skia rasterisation,
+  rasterisation cache bounded in bytes and in entries, grouping, easings,
+  overlays), `text/` (HarfBuzz shaping, wrapping, placement, font registry) and
+  `io/` (decoding through a long-lived ffmpeg process, encoding, audio tracks).
+- Font registry driven by the `SPELL_FONTS_DIR` environment variable or
+  `spell.text.registry.set_fonts_dir()`. No font is embedded. Without a fonts
+  folder, a title is not drawn and a warning is logged; nothing raises.
+- Eleven pure helpers in `build/`: `title`, `clip`, `image`, `solid`,
+  `zoom_punch`, `zoom_in`, `zoom_out`, `shake`, `shake_zoom`, `pulse`, `stack`.
+  Each returns the same object as the hand-built equivalent; one equality test
+  per helper enforces it.
+- Test suite of 136 checks (103 ported, 33 for the helpers). Without
+  `SPELL_FONTS_DIR`, 83 pass and 53 are skipped, none fails. The full suite
+  passes on Python 3.11, 3.12, 3.13, 3.14 and 3.15.
+- `spell.__version__`, read from the installed package metadata (single source
+  of truth in `pyproject.toml`); `0+unknown` when the package is not installed.
+- `py.typed` marker (PEP 561), shipped in the wheel.
+- Package metadata: readme, keywords, classifiers (Python 3.11 to 3.15),
+  repository URL.
+- GitHub Actions workflow with two jobs: the full suite on the Python matrix
+  with fonts fetched from a pinned `google/fonts` commit, and the suite without
+  fonts to prove the degradation path.
+
+### Notes
+
+- Pixel-identical output against the original compositor over 120 frames
+  (0 divergences); the encoded mp4 of the reference scene is byte-identical.
+- No benchmark exists, and no performance claim is made.
