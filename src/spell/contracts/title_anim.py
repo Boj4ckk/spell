@@ -240,7 +240,7 @@ def frame_state(
 
 def content_key(reveal_chars: Optional[int], cursor_on: bool) -> Tuple:
     """Memoisation key for the bake path's content cache. Static content
-    (no typewriter) collapses to a single key — one Pillow render total."""
+    (no typewriter) collapses to a single key — one raster render total."""
     return (reveal_chars, cursor_on)
 
 

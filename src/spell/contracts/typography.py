@@ -10,7 +10,7 @@ by a vitest parity test that reads THIS file — a divergence between the two
 sides fails the frontend gate.
 
 Dependency-free on purpose (json + pathlib only): imported from `models/`,
-`buisness/` and `services/` alike without any risk of an import cycle.
+every HiLite layer alike without any risk of an import cycle.
 """
 
 import json

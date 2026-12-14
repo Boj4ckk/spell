@@ -9,6 +9,7 @@ dependencies = [
     "skia-python>=144.1",
     "uharfbuzz>=0.57.0",
     "numpy",
+    "regex",
 ]
 
 [build-system]
@@ -17,3 +18,15 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spell"]
+
+[tool.ruff]
+# Le code du moteur est DÉPLACÉ, pas réécrit : on règle l'outil sur lui plutôt
+# que de reformater 9 000 lignes dont le comportement est vérifié au pixel.
+line-length = 120
+
+[tool.ruff.lint.per-file-ignores]
+# B905 : tous les `zip` du moteur portent sur des séquences de même longueur par
+# construction ; `strict=` y ajouterait un contrôle sans changer un résultat.
+"src/spell/**" = ["B905"]
+# `l` : nom court d'une compréhension de trois mots, repris tel quel.
+"src/spell/render/resolver.py" = ["E741"]

@@ -53,7 +53,7 @@ class Style:
 
     Les « layer styles » de Photoshop / Premiere s'appliquent aussi bien à du
     texte qu'à une forme : un même jeu d'effets sert donc au titre et à sa
-    boîte de fond. Les listes sont des PILES, peintes dans l'ordre.
+    boîte de fond. Les listes sont des piles, peintes dans l'ordre.
     """
     fill: Fill
     strokes: list[Stroke] = field(default_factory=list)
