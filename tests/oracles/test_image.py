@@ -1,22 +1,11 @@
-"""Contrôles du calque image — l'image FIXE et l'image ANIMÉE, au même titre.
+"""Image layer checks: still and ANIMATED images share one code path.
 
     uv run pytest tests/oracles/test_image.py -s
 
-Des assertions pures, sans framework ni fixture, sur le modèle de
-`compositor/video_checks.py`.
-
-Le contrôle central est la MÊME idée que pour la vidéo : une mire dont chaque
-image est une COULEUR UNIE connue. « La bonne image au bon instant » devient
-alors une égalité de couleur, et un décalage d'une image — l'erreur la plus
-banale d'un décodeur, et la plus invisible sur de la vraie image — n'a nulle
-part où se cacher. La mire est fabriquée par la suite elle-même : la palette est
-demandée EXACTE (`palettegen` + `dither=none`), sans quoi la quantification
-masquerait justement le défaut qu'on cherche.
-
-Les sources d'essai vivent dans un dossier temporaire, comme les mires de
-`test_video.py` : une suite ne lit jamais les brouillons du dépôt, elle doit tourner sur une
-machine neuve. Seul le WebP animé est EMBARQUÉ en base64 — aucune dépendance ne
-sait en fabriquer un, et `ffprobe` ne sait même pas le relire.
+Core idea: a pattern whose every frame is a known SOLID COLOR, so "the right frame at the
+right instant" is a color equality and an off-by-one has nowhere to hide. The palette is built
+EXACT (`palettegen` + `dither=none`), else quantization masks the defect. Sources are built in
+a temp folder; only the animated WebP is EMBEDDED (base64): nothing can build or probe one.
 """
 
 import base64
@@ -45,31 +34,30 @@ FPS = 30.0
 SOURCE_FPS = 5
 PATTERN_W = PATTERN_H = 64
 
-# La tolérance de couleur : la palette est exacte, mais GIF et WebP la
-# réarrangent d'un ou deux niveaux. Au-delà de 4/255, la mire ne serait plus
-# une mire : une vraie image voisine (l'image k-1) s'en écarterait beaucoup plus.
+# Color tolerance: the palette is exact, but GIF and WebP shift it by one or two
+# levels. Above 4/255 the pattern would stop being one: a neighbouring real frame
+# (k-1) differs by far more.
 TOLERANCE = 4
 
-# Les cinq couleurs de la mire animée, à 200 ms par image. Elles encodent leur
-# index et se distinguent entre elles bien plus que la tolérance.
+# The five colors of the animated pattern, 200 ms per frame. They encode their index and
+# differ far more than the tolerance.
 COLORS = tuple((k * 50 % 256, (255 - k * 50) % 256, k * 30 % 256) for k in range(5))
 
 PATTERN = str(TMP / "mire.gif")
-PATTERN_10 = str(TMP / "mire10.gif")          # 10 images à 100 ms : cadence non entière
+PATTERN_10 = str(TMP / "mire10.gif")  # 10 frames at 100 ms: non-integer rate
 STILL = str(TMP / "fixe.png")
 EXIF = str(TMP / "exif6.jpg")
 DISPOSAL = str(TMP / "disposition.gif")
 WEBP = str(TMP / "mire.webp")
 
-# Les variantes de délais, obtenues en patchant les blocs GCE du GIF.
+# Delay variants, made by patching the GIF's GCE blocks.
 DELAYS_0 = str(TMP / "delais_0.gif")
 DELAYS_1 = str(TMP / "delais_1.gif")
 DELAYS_MIXED = str(TMP / "delais_melange.gif")
 DELAYS_CONTROL = str(TMP / "delais_temoin.gif")
 
-# Le seul fichier non fabricable : un WebP animé (5 images, 200 ms). Encodé en
-# base64 pour que la suite reste autonome ; Skia le lit, `PIL` lève sur sa
-# palette et `ffprobe` ne sait pas l'ouvrir.
+# The one unfabricable source: an animated WebP (5 frames, 200 ms), embedded in base64.
+# Skia reads it; `PIL` raises on its palette and `ffprobe` cannot open it.
 WEBP_B64 = (
     "UklGRjoBAABXRUJQVlA4WAoAAAACAAAAPwAAPwAAQU5JTQYAAAD/////AABBTk1GLgAA"
     "AAAAAAAAAD8AAD8AAMgAAAJWUDhMFQAAAC8/wA8AB1D/iP4HgITw/70W0f/UDwBBTk1G"
@@ -81,11 +69,11 @@ WEBP_B64 = (
 )
 
 
-# ── fabrication des sources de contrôle ─────────────────────────────────────
+# ── fabricating the test sources ────────────────────────────────────────────
 
 
 def _ffmpeg(args: list[str]) -> None:
-    """Une invocation ffmpeg, arguments en liste — jamais de shell."""
+    """One ffmpeg call, args as a list, never a shell."""
     subprocess.run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", *args],
         check=True,
@@ -93,19 +81,16 @@ def _ffmpeg(args: list[str]) -> None:
 
 
 def _write_solid_png(target: Path, color: tuple[int, int, int]) -> None:
-    """Une image unie : la brique dont chaque image de la mire est faite."""
+    """A solid image: the brick every pattern frame is made of."""
     PILImage.new("RGB", (PATTERN_W, PATTERN_H), color).save(target)
 
 
 def _make_gif(
     name: str, colors: tuple[tuple[int, int, int], ...], frame_rate: int
 ) -> None:
-    """Encode des images unies en un GIF à palette EXACTE.
+    """Encodes solid images into a GIF with an EXACT palette (`palettegen` + `paletteuse=dither=none`).
 
-    `palettegen` puis `paletteuse=dither=none` : sans cette recette, la
-    quantification choisit une couleur voisine et la mire ne code plus son
-    index. `stats_mode=full` regarde toutes les images, pas seulement la
-    première.
+    Without it quantization picks a neighbouring color and the pattern stops encoding its index.
     """
     for index, color in enumerate(colors):
         _write_solid_png(TMP / f"{name}_f{index}.png", color)
@@ -123,11 +108,10 @@ def _make_gif(
 
 
 def _patch_delays(source: str, destination: str, delays_cs: list[int]) -> int:
-    """Remplace les délais des blocs GCE successifs — ffmpeg ne produit pas 0.
+    """Replaces the delays of successive GCE blocks (ffmpeg cannot emit 0).
 
-    Un bloc GCE fait 8 octets : `0x21 0xF9 0x04 flags d1 d2 idx 0x00`, où le
-    délai est un entier de centièmes en petit-boutiste. On n'en touche que le
-    délai, jamais les drapeaux (la transparence resterait intacte).
+    A GCE block is 8 bytes, `0x21 0xF9 0x04 flags d1 d2 idx 0x00`; the delay is little-endian
+    centiseconds. Flags stay untouched.
     """
     raw_bytes = bytearray(Path(source).read_bytes())
     cursor = patched = 0
@@ -142,14 +126,7 @@ def _patch_delays(source: str, destination: str, delays_cs: list[int]) -> int:
 
 
 def _make_exif(target: Path) -> None:
-    """Un JPEG 400×200 marqué orientation 6, avec un coin repère vert.
-
-    L'orientation 6 est une rotation de 90° dans le sens horaire : le coin
-    repère, posé en haut à gauche de la SOURCE, doit ressortir en haut à DROITE
-    de l'image orientée. C'est ce déplacement qu'on vérifiera, pas seulement une
-    taille échangée — une image tournée dans le mauvais sens garde ses
-    dimensions.
-    """
+    """A 400x200 JPEG tagged orientation 6 (90 degrees clockwise), green marker top-left."""
     image = PILImage.new("RGB", (400, 200), (200, 40, 40))
     image.paste((40, 200, 40), (0, 0, 40, 40))
     exif = image.getexif()
@@ -158,12 +135,9 @@ def _make_exif(target: Path) -> None:
 
 
 def _make_disposal(target: Path) -> None:
-    """Trois images PARTIELLES, chacune effaçant la précédente (disposition 2).
+    """Three PARTIAL frames, each erasing the previous one (disposal 2).
 
-    Une mire pleine ne prouverait rien : chaque image couvrirait tout, et une
-    disposition oubliée passerait inaperçue. Ici chaque image ne peint qu'un
-    carré ; si la chaîne n'est pas composée et effacée comme le format l'exige,
-    le carré de l'image précédente RESTE — la traînée qu'on cherche.
+    A full-frame pattern would hide a forgotten disposal; here a wrong one leaves a trail.
     """
     squares = [((255, 0, 0), (0, 0)), ((0, 255, 0), (24, 24)), ((0, 0, 255), (44, 44))]
     images = []
@@ -178,7 +152,7 @@ def _make_disposal(target: Path) -> None:
 
 
 def _make_sources() -> None:
-    """Fabrique TOUTES les sources d'essai, une fois, dans le dossier temporaire."""
+    """Builds ALL test sources once, in the temp folder."""
     TMP.mkdir(parents=True, exist_ok=True)
     _make_gif("mire", COLORS, SOURCE_FPS)
     _make_gif("mire10", COLORS + COLORS, 10)
@@ -193,7 +167,7 @@ def _make_sources() -> None:
     _patch_delays(PATTERN, DELAYS_CONTROL, [20] * count)
 
 
-# ── briques de mesure ───────────────────────────────────────────────────────
+# ── measurement helpers ─────────────────────────────────────────────────────
 
 
 def _image_layer(
@@ -204,7 +178,7 @@ def _image_layer(
     start: float = 0.0,
     end: float = 10.0,
 ) -> Layer:
-    """Un calque plein cadre, dont seul le contenu image change selon le cas."""
+    """A full-frame layer; only the image content varies per case."""
     placement = dict(
         id="img", kind="image", z=0, start=start, end=end,
         x=0.0, y=0.0, width=100.0, height=100.0,
@@ -218,7 +192,7 @@ def _image_layer(
 def _scene(
     layers: list[Layer], w: int = PATTERN_W, h: int = PATTERN_H, duration: float = 10.0
 ) -> Scene:
-    """Une scène de contrôle : la taille de la mire par défaut."""
+    """A test scene, default size is the pattern's."""
     return Scene(fps=FPS, width=w, height=h, duration=duration, layers=layers)
 
 
@@ -227,25 +201,19 @@ def _pixels(image: skia.Image) -> np.ndarray:
 
 
 def _color_at(frame: np.ndarray, x: int | None = None, y: int | None = None):
-    """Le RGB d'un pixel, au centre par défaut."""
+    """RGB of one pixel, at the center by default."""
     y = PATTERN_H // 2 if y is None else y
     x = PATTERN_W // 2 if x is None else x
     return tuple(int(v) for v in frame[y, x, :3])
 
 
 def _max_diff(read_color, expected) -> int:
-    """L'écart maximal canal par canal — la mesure, jamais une impression."""
+    """Max per-channel difference: a measurement, never an impression."""
     return max(abs(int(a) - int(b)) for a, b in zip(read_color, expected))
 
 
 def _gif_colors(path: str) -> list[tuple[int, int, int]]:
-    """Les couleurs des images d'un GIF, lues par PIL — une vérité INDÉPENDANTE.
-
-    La référence d'un contrôle ne peut pas venir du décodeur qu'elle juge. PIL
-    relit le fichier encodé et donne la couleur que la palette a réellement
-    retenue ; la comparer au rendu attrape à la fois un mauvais instant et une
-    palette déplacée.
-    """
+    """Each GIF frame's color as read by PIL: an INDEPENDENT truth, not the decoder under test."""
     image = PILImage.open(path)
     colors = []
     for index in range(image.n_frames):
@@ -255,24 +223,20 @@ def _gif_colors(path: str) -> list[tuple[int, int, int]]:
 
 
 def _pil_frames(path: str) -> list[np.ndarray]:
-    """Les images d'un GIF composées par PIL, sur fond noir, en RGB.
-
-    La composition (disposition, transparence) est faite par une seconde
-    implémentation, indépendante de Skia : c'est elle qui juge la nôtre.
-    """
+    """GIF frames composed by PIL over black, as RGB: a second implementation that judges ours."""
     image = PILImage.open(path)
     frames = []
     for index in range(image.n_frames):
         image.seek(index)
-        # `int32` et non `int16` : 255 × 255 déborde l'entier 16 bits et
-        # fabriquerait des couleurs négatives, donc un faux écart.
+        # `int32`, not `int16`: 255 x 255 overflows a 16-bit int and would produce negative
+        # colors, hence a false diff.
         rgba = np.asarray(image.convert("RGBA")).astype(np.int32)
         frames.append((rgba[:, :, :3] * rgba[:, :, 3:4] // 255).astype(np.int16))
     return frames
 
 
 def _check(t: float, scene: Scene, expected, label: str) -> None:
-    """Rend un instant et compare la couleur lue à la couleur attendue."""
+    """Renders one instant and compares the color read with the expected one."""
     read_color = _color_at(_pixels(render_frame(scene, t)))
     diff = _max_diff(read_color, expected)
     print(
@@ -280,20 +244,19 @@ def _check(t: float, scene: Scene, expected, label: str) -> None:
         f"attendu={str(expected):<16} écart={diff:>2}"
     )
     assert diff <= TOLERANCE, (
-        f"{label} : t={t} montre {read_color}, {expected} attendu (écart {diff}) — "
-        "l'image affichée n'est pas celle que l'index désigne"
+        f"{label}: t={t} shows {read_color}, expected {expected} (diff {diff}) — "
+        "the displayed frame is not the one the index designates"
     )
 
 
-# ── 1. le bon cadre à chaque instant du premier tour ────────────────────────
+# ── 1. the right frame at each instant of the first lap ─────────────────────
 
 
 def test_first_lap() -> None:
-    """À l'instant `t`, l'image montrée est EXACTEMENT celle que l'index désigne.
+    """At time `t`, the frame shown is EXACTLY the one the index designates.
 
-    On échantillonne au MILIEU de chaque image, pas sur ses bornes : à une borne
-    l'instant appartient à la suivante (intervalle semi-ouvert), et un test posé
-    dessus confondrait une erreur d'arrondi avec le comportement correct.
+    Sampled at frame MIDDLES: an edge belongs to the next frame (half-open), so a test there
+    would confuse rounding with correct behaviour.
     """
     colors = _gif_colors(PATTERN)
     scene = _scene([_image_layer(PATTERN)])
@@ -301,14 +264,13 @@ def test_first_lap() -> None:
         _check(index * 0.2 + 0.1, scene, color, f"image {index}")
 
 
-# ── 2. `loop` : au-delà d'un tour, ça recommence ────────────────────────────
+# ── 2. `loop`: past one lap, it starts over ─────────────────────────────────
 
 
 def test_loop() -> None:
-    """Sur DEUX tours entiers après le premier, l'animation repart à zéro.
+    """After the first lap, TWO more full laps restart from zero.
 
-    Un seul tour au-delà ne suffit pas : une erreur d'un tour exact (un `%` sur
-    la mauvaise période) se verrait au troisième, pas au deuxième.
+    One extra lap is not enough: an off-by-one-lap error (`%` on the wrong period) shows on the third.
     """
     colors = _gif_colors(PATTERN)
     scene = _scene([_image_layer(PATTERN, loop="loop")])
@@ -320,30 +282,24 @@ def test_loop() -> None:
             )
 
 
-# ── 3. `hold` : au-delà d'un tour, la dernière image tient ───────────────────
+# ── 3. `hold`: past one lap, the last frame stays ───────────────────────────
 
 
 def test_hold() -> None:
-    """En mode `hold`, après un tour c'est la DERNIÈRE image qui reste.
-
-    Le témoin est la dernière couleur, pas la première : un `hold` qui
-    retomberait sur l'image 0 se confondrait avec un `loop` déphasé.
-    """
+    """In `hold` mode, after one lap the LAST frame stays (not frame 0, as a phase-shifted `loop` would show)."""
     colors = _gif_colors(PATTERN)
     scene = _scene([_image_layer(PATTERN, loop="hold")])
     for t in (1.1, 2.5, 3.9):
         _check(t, scene, colors[-1], "hold, dernière image")
 
 
-# ── 4. la phase repart du début du CALQUE, pas de la scène ──────────────────
+# ── 4. the phase restarts at the start of the LAYER, not the scene ──────────
 
 
 def test_layer_phase() -> None:
-    """Un calque qui démarre à 1,0 s ouvre son animation à 1,0 s, pas à zéro.
+    """A layer starting at 1.0 s opens its animation at 1.0 s, not at zero.
 
-    C'est la même horloge relative que les keyframes : déplacer le calque dans
-    le montage emmène toute sa programmation. Si la phase suivait la scène, à
-    `t = 1,1` on verrait déjà l'image 0 d'un tour entamé, et non la première.
+    Same relative clock as keyframes: a scene-following phase would show frame 0 at `t = 1.1`.
     """
     colors = _gif_colors(PATTERN)
     scene = _scene([_image_layer(PATTERN, start=1.0, end=9.0)], duration=10.0)
@@ -351,22 +307,20 @@ def test_layer_phase() -> None:
         _check(t, scene, colors[index], f"calque à 1,0 s, image {index}")
 
 
-# ── 5. le bornage des délais : nul, bruit, et le témoin intact ──────────────
+# ── 5. delay clamping: zero, noise, and the intact control ──────────────────
 
 
 def test_clamping() -> None:
-    """Un délai nul ou ≤ 10 ms devient 100 ms ; un délai franc reste intact.
+    """A zero or <= 10 ms delay becomes 100 ms; a clear delay stays intact.
 
-    Sans ce bornage, deux images partagent le même instant et l'une devient
-    INVISIBLE ; un GIF à délais tous nuls donne même `loop_duration = 0`, donc un modulo
-    par zéro. Les quatre cas couvrent les deux bords et le mélange.
+    Unclamped, two frames share an instant (one INVISIBLE) and all-zero delays make
+    `loop_duration = 0`, a modulo by zero.
     """
     cases = [
         ("tous à 0 cs", DELAYS_0, [100.0] * 4, 500.0),
         ("tous à 1 cs", DELAYS_1, [100.0] * 4, 500.0),
-        # Le 5ᵉ délai (35 cs) ne sépare aucune paire d'instants : il ne pèse que
-        # sur le TOUR, où il apparaît. Les quatre écarts lisibles sont 100, 20,
-        # 100, 100 ms ; le tour vaut 100+20+100+100+350 = 670 ms.
+        # The 5th delay (35 cs) separates no pair of instants: it only weighs on the LAP.
+        # The four readable gaps are 100, 20, 100, 100 ms; the lap is 100+20+100+100+350 = 670 ms.
         ("mélange 10/2/0/1/35 cs", DELAYS_MIXED, [100.0, 20.0, 100.0, 100.0], 670.0),
         ("témoin 20 cs, au-dessus du plancher", DELAYS_CONTROL, [200.0] * 4, 1000.0),
     ]
@@ -383,30 +337,28 @@ def test_clamping() -> None:
             f"tour={decoder.loop_duration * 1000:6.0f} ms  croissant={'oui' if increasing else 'NON'}"
         )
         assert diffs == expected_diffs, (
-            f"{case_label} : écarts {diffs}, {expected_diffs} attendus — le "
-            "plancher des durées n'est pas appliqué (ou l'est trop)"
+            f"{case_label}: gaps {diffs}, expected {expected_diffs} — "
+            "the duration floor is not applied (or applied too much)"
         )
         assert increasing, (
-            f"{case_label} : instants non strictement croissants {instants} — "
-            "deux images se partagent un instant, l'une est invisible"
+            f"{case_label}: instants not strictly increasing {instants} — "
+            "two frames share an instant, one is invisible"
         )
-        assert decoder.loop_duration > 0, f"{case_label} : tour nul, modulo par zéro"
+        assert decoder.loop_duration > 0, f"{case_label}: zero lap, modulo by zero"
         assert abs(decoder.loop_duration * 1000 - loop_ms) <= 1.0, (
-            f"{case_label} : tour {decoder.loop_duration * 1000:.1f} ms, {loop_ms} attendu"
+            f"{case_label}: lap {decoder.loop_duration * 1000:.1f} ms, expected {loop_ms} ms"
         )
         decoder.close()
 
 
-# ── 6. la disposition : aucune traînée d'une image sur l'autre ──────────────
+# ── 6. disposal: no trail from one frame onto the next ──────────────────────
 
 
 def test_disposal() -> None:
-    """Chaque image partielle efface la précédente : aucun carré ne traîne.
+    """Each partial frame erases the previous one: no square lingers.
 
-    On ne lit pas seulement le carré de l'image courante : on compare TOUTE la
-    frame à la composition d'une seconde implémentation (PIL). Une traînée est
-    un pixel qui appartient à l'image d'avant ; elle se voit partout où elle
-    n'est pas attendue.
+    The WHOLE frame is compared with PIL's composition: a trail is a previous-frame pixel, visible
+    wherever it is not expected.
     """
     scene = _scene([_image_layer(DISPOSAL, loop="loop")], duration=2.0)
     frames = _pil_frames(DISPOSAL)
@@ -419,29 +371,27 @@ def test_disposal() -> None:
             f"PIL = {diff}"
         )
         assert diff <= TOLERANCE, (
-            f"image {index} : écart {diff} avec la composition indépendante — "
-            "une image précédente laisse une traînée, ou la disposition est ignorée"
+            f"frame {index}: diff {diff} against the independent composition — "
+            "a previous frame leaves a trail, or disposal is ignored"
         )
 
 
-# ── 7. l'orientation EXIF 6 : dimensions ET coin repère ─────────────────────
+# ── 7. EXIF orientation 6: dimensions AND marker corner ─────────────────────
 
 
 def test_exif() -> None:
-    """Un JPEG 400×200 marqué 6 ressort 200×400, coin repère en haut à droite.
+    """A 400x200 JPEG tagged 6 comes out 200x400, marker corner top-right.
 
-    `Codec.getInfo()` n'applique PAS l'orientation ; c'est l'implémentation qui
-    la pose, en un seul endroit. Vérifier la seule taille ne suffit pas : une
-    rotation dans le mauvais sens échange aussi les dimensions. Le coin repère
-    tranche le SENS.
+    `Codec.getInfo()` does NOT apply the orientation; the implementation does. Both rotation
+    directions swap dimensions: only the marker corner settles the direction.
     """
     decoder = ImageDecoder(EXIF)
     print(f"  codec {decoder.width}×{decoder.height} (source, non orientée)")
-    assert (decoder.width, decoder.height) == (400, 200), "taille source inattendue"
+    assert (decoder.width, decoder.height) == (400, 200), "unexpected source size"
     oriented = decoder.image(0)
     print(f"  image rendue {oriented.width()}×{oriented.height()} (orientée)")
     assert (oriented.width(), oriented.height()) == (200, 400), (
-        "l'EXIF n'a pas échangé les dimensions — orientation non appliquée"
+        "EXIF did not swap the dimensions — orientation not applied"
     )
 
     scene = _scene([_image_layer(EXIF, fit="stretch")], w=200, h=400, duration=2.0)
@@ -450,34 +400,29 @@ def test_exif() -> None:
     corner_right = _color_at(frame, 180, 20)
     print(f"  coin haut-gauche={corner_left}  coin haut-droit={corner_right}")
     assert corner_right[1] > 150 and corner_right[1] > corner_right[0], (
-        f"le repère vert devrait être en haut à droite, lu {corner_right} — "
-        "l'image a tourné dans le mauvais sens"
+        f"the green marker should be top-right, read {corner_right} — "
+        "the image rotated the wrong way"
     )
     assert corner_left[0] > 150 and corner_left[0] > corner_left[1], (
-        f"le fond rouge devrait occuper le haut à gauche, lu {corner_left}"
+        f"the red background should fill the top-left, read {corner_left}"
     )
     decoder.close()
 
 
-# ── 8. le cas FIXE : un PNG, même chemin de code ────────────────────────────
+# ── 8. the STILL case: a PNG, same code path ────────────────────────────────
 
 
 def test_still() -> None:
-    """Un PNG est le cas TRIVIAL de l'animé, pas un second chemin.
-
-    `animated` est faux, un seul instant, mais `index_for` et la rotation restent
-    les mêmes : le rendu doit être identique à tout instant et à la bonne
-    couleur.
-    """
+    """A PNG is the TRIVIAL case of an animation: same `index_for` and rotation, identical at any instant."""
     decoder = ImageDecoder(STILL)
     print(
         f"  animee={decoder.animated}  instants={decoder.instants}  "
         f"tour={decoder.loop_duration * 1000:.0f} ms"
     )
-    assert decoder.animated is False, "un PNG est annoncé animé"
-    assert decoder.instants == [0.0], f"un PNG devrait n'avoir qu'un instant, {decoder.instants}"
+    assert decoder.animated is False, "a PNG is reported as animated"
+    assert decoder.instants == [0.0], f"a PNG should have a single instant, got {decoder.instants}"
     assert abs(decoder.loop_duration * 1000 - DURATION_FLOOR_MS) <= 0.5, (
-        f"tour {decoder.loop_duration * 1000:.1f} ms sur un fixe, {DURATION_FLOOR_MS} attendu"
+        f"lap {decoder.loop_duration * 1000:.1f} ms for a still, expected {DURATION_FLOOR_MS} ms"
     )
     decoder.close()
 
@@ -486,16 +431,13 @@ def test_still() -> None:
         _check(t, scene, (40, 160, 220), "PNG fixe")
 
 
-# ── 9. le `Data` reste vivant entre construction et décodage ────────────────
+# ── 9. the `Data` stays alive between construction and decoding ─────────────
 
 
 def test_live_data() -> None:
-    """`Codec` ne retient pas son `Data` : un `gc.collect()` ne doit rien casser.
+    """`Codec` does not retain its `Data`: a `gc.collect()` must break nothing.
 
-    Si le `Data` était une variable locale plutôt qu'un attribut d'instance, la
-    mémoire serait libérée et `getPixels` segfaulterait — le processus
-    mourrait, pas d'assertion. Ce contrôle est là pour que la régression se
-    voie en test court, pas sur un rendu long.
+    A `Data` freed too early makes `getPixels` segfault (process death, no assertion).
     """
     colors = _gif_colors(PATTERN)
     decoder = ImageDecoder(PATTERN)
@@ -504,7 +446,7 @@ def test_live_data() -> None:
     image = decoder.image(2)
     read_color = _color_at(np.asarray(image.toarray(colorType=skia.kRGBA_8888_ColorType)))
     print(f"  après deux gc, image 2 lue {read_color} (attendu {colors[2]})")
-    assert _max_diff(read_color, colors[2]) <= TOLERANCE, "le Data n'a pas survécu au gc"
+    assert _max_diff(read_color, colors[2]) <= TOLERANCE, "the Data did not survive gc"
 
     scene = _scene([_image_layer(PATTERN)])
     render_frame(scene, 0.1)
@@ -513,44 +455,39 @@ def test_live_data() -> None:
     decoder.close()
 
 
-# ── 10. le WebP animé se décode ─────────────────────────────────────────────
+# ── 10. the animated WebP decodes ───────────────────────────────────────────
 
 
 def test_webp() -> None:
-    """Un WebP animé (ANMF) se lit comme un GIF : 5 images, 200 ms, bonnes couleurs.
+    """An animated WebP (ANMF) reads like a GIF: 5 frames, 200 ms, right colors.
 
-    C'est le seul format d'essai que la suite ne fabrique pas — aucune
-    dépendance disponible n'en produit un lisible. Il est donc embarqué. S'il
-    résiste sur cette machine, on le SAUTE franchement plutôt que de faire
-    échouer toute la suite pour le contrôle le moins important.
+    Embedded because nothing available makes one; if it cannot be read here the check SKIPS.
     """
     try:
         decoder = ImageDecoder(WEBP)
-    except Exception as exc:  # noqa: BLE001 — un format absent ne doit pas tout casser
+    except Exception as exc:  # noqa: BLE001 — a missing format must not break everything
         print(f"  WebP illisible ({exc}) — contrôle SAUTÉ")
         return
     instants = decoder.instants
     diffs = [round((b - a) * 1000) for a, b in zip(instants, instants[1:])]
     print(f"  animee={decoder.animated}  {len(instants)} images  écarts={diffs}")
-    assert decoder.animated is True, "le WebP animé est annoncé fixe"
-    assert len(instants) == 5, f"{len(instants)} images, 5 attendues"
-    assert all(abs(diff - 200) <= 1 for diff in diffs), f"écarts {diffs}"
+    assert decoder.animated is True, "the animated WebP is reported as still"
+    assert len(instants) == 5, f"{len(instants)} frames, expected 5"
+    assert all(abs(diff - 200) <= 1 for diff in diffs), f"gaps {diffs}"
     scene = _scene([_image_layer(WEBP)])
     for index, color in enumerate(COLORS):
         _check(index * 0.2 + 0.1, scene, color, f"WebP image {index}")
     decoder.close()
 
 
-# ── 11. la cadence non entière : 10 i/s dans une scène à 30 i/s ─────────────
+# ── 11. non-integer rate: 10 fps source in a 30 fps scene ───────────────────
 
 
 def test_non_integer_frame_rate() -> None:
-    """Sur un tour entier, chaque frame de sortie montre l'image désignée.
+    """Over a full lap, every output frame shows the designated image.
 
-    Une source à 10 i/s et une scène à 30 i/s ne se divisent pas : trois frames
-    de scène par image, mais la troisième tombe JUSTE sur la borne. C'est là
-    qu'une erreur d'arrondi dérive, frame après frame, sans jamais lever. On
-    parcourt deux tours pour que la dérive ait le temps de se voir.
+    10 fps in a 30 fps scene: the third frame of each image lands EXACTLY on a boundary, where
+    rounding drifts silently. Two laps give the drift time to show.
     """
     colors = _gif_colors(PATTERN_10)
     count = len(colors)
@@ -562,17 +499,14 @@ def test_non_integer_frame_rate() -> None:
             _check(t, scene, colors[index], f"tour {lap + 1} frame {frame} → image {index}")
 
 
-# ── 12. la clef de cache porte l'INDEX de l'image ───────────────────────────
+# ── 12. the cache key carries the frame INDEX ───────────────────────────────
 
 
 def test_cache_key() -> None:
-    """Deux instants d'images DIFFÉRENTES ne doivent pas partager la même clef.
+    """Two instants on DIFFERENT frames must not share a cache key.
 
-    Si `index_for` manquait dans la clef, le cache servirait l'image du premier
-    rendu au second instant — et il ne lèverait jamais : c'est le pire des
-    défauts, une image périmée qui a l'air d'un rendu. On rend deux instants
-    distincts puis l'on revient au premier, en vérifiant que le cache a bien
-    servi.
+    A key missing `index_for` would serve a stale frame and never raise. Renders two instants,
+    returns to the first, checks the cache hit.
     """
     enabled = raster_cache.is_enabled()
     raster_cache.set_enabled(True)
@@ -594,14 +528,14 @@ def test_cache_key() -> None:
         f"  image 0={first}  image 1={second}  écart={diff}  "
         f"succès de cache au retour={after - before}"
     )
-    assert _max_diff(first, colors[0]) <= TOLERANCE, "l'instant 0,1 ne montre pas l'image 0"
-    assert _max_diff(second, colors[1]) <= TOLERANCE, "l'instant 0,3 ne montre pas l'image 1"
+    assert _max_diff(first, colors[0]) <= TOLERANCE, "instant 0.1 does not show frame 0"
+    assert _max_diff(second, colors[1]) <= TOLERANCE, "instant 0.3 does not show frame 1"
     assert diff > TOLERANCE, (
-        "deux instants d'images différentes donnent la même couleur — la clef "
-        "de cache ignore l'index et sert une image périmée"
+        "two instants on different frames give the same color — the cache key "
+        "ignores the index and serves a stale frame"
     )
-    assert returned == first, "le retour au premier instant ne redonne pas la même image"
-    assert after > before, "le cache n'a pas servi au retour — la clef a-t-elle changé ?"
+    assert returned == first, "returning to the first instant does not give the same frame"
+    assert after > before, "the cache did not serve on return — did the key change?"
 
 
 CHECKS = (
@@ -621,7 +555,7 @@ CHECKS = (
 
 
 def setup_module(module=None) -> None:
-    """Fabrique les sources avant le premier contrôle (`pytest`), une fois."""
+    """Builds the sources once, before the first check (`pytest`)."""
     _make_sources()
 
 

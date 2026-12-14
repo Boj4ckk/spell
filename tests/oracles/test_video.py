@@ -1,25 +1,11 @@
-"""Contrôles des calques vidéo — le temps se vérifie EXACTEMENT.
+"""Video layer checks: time is verified EXACTLY.
 
     uv run pytest tests/oracles/test_video.py -s
 
-Des assertions pures, sans framework ni fixture, sur le modèle de
-`compositor/checks.py`.
-
-Le contrôle central est la MIRE CODÉE EN COULEUR : une source où la frame `k`
-est une couleur unie qui encode `k` (bleu = `k & 255`, vert = `k >> 8`),
-encodée en ffv1 donc sans perte. « La bonne image au bon instant » devient
-alors une égalité de couleur EXACTE, et un décalage d'une frame — l'erreur la
-plus banale d'un décodeur, et la plus invisible sur de la vraie image — n'a
-nulle part où se cacher. Le rouge y est une CONSTANTE : il n'encode rien, il
-sert de témoin d'ordre des canaux, parce qu'une inversion rouge/bleu
-déplacerait la constante et serait prise pour un décalage temporel.
-
-Le second par ordre d'importance est SÉQUENTIEL CONTRE DÉSORDONNÉ : les mêmes
-frames rendues dans l'ordre puis mélangées doivent être identiques au pixel.
-C'est le seul oracle qui attrape une erreur d'ÉTAT du décodeur — un chemin
-rapide qui avance d'une frame de trop, un repositionnement qui ne retombe pas
-au bon endroit, un souvenir servi après la mort de son flux. Un décodeur
-séquentiel qui mentirait sur sa position est indétectable autrement.
+Central check: the COLOR-CODED PATTERN, a lossless ffv1 source where frame `k` is a solid color encoding
+`k` (blue = `k & 255`, green = `k >> 8`), so "the right frame at the right instant" is an EXACT color
+equality. Red is a CONSTANT witness of channel order: a red/blue swap would move it and be mistaken for a
+time shift. Second: SEQUENTIAL VS SHUFFLED, the only oracle that catches decoder STATE errors.
 """
 
 import math
@@ -51,68 +37,58 @@ from spell.scene import (
 )
 from tests.font_guard import needs_fonts
 
-# Les sources d'essai vivent dans un dossier temporaire PROPRE à la session :
-# jamais dans l'arbre du dépôt, jamais un nom fixe partagé entre deux lancements.
+# Test sources live in a temp folder PRIVATE to the session: never in the repo tree, never
+# a fixed name shared between runs.
 _TMP = Path(tempfile.mkdtemp(prefix="spell_video_checks_"))
 
-# Une source H.264 « réaliste » (High, B-frames, 1920×1080, 1380 frames à 30 i/s,
-# comme un vrai clip) mais FABRIQUÉE de toutes
-# pièces par ffmpeg (`testsrc2`) : aucun clip d'utilisateur n'entre dans `spell`.
-# Elle porte ce que le contrôle lui demande — un flux qui RÉORDONNE vraiment.
+# A "realistic" H.264 source (High, B-frames, 1920x1080, 1380 frames at 30 fps), built by
+# ffmpeg (`testsrc2`): no user clip enters `spell`. It carries what the check needs, a stream that
+# really REORDERS.
 REALISTIC = _TMP / "synthetique_h264.mp4"
 REALISTIC_N = 1380
 
 PATTERN = str(_TMP / "video_checks_mire.mkv")
 PATTERN_W, PATTERN_H, PATTERN_N = 64, 64, 300
-# Le rouge n'encode rien : c'est le témoin d'ordre des canaux (voir en tête).
+# Red encodes nothing: it is the channel-order witness (see top).
 RED_CONTROL = 77
 
-# La mire de CADRAGE : 16:9, une seule frame, des marqueurs aux bords gauche et
-# droit. C'est par eux qu'on distingue `cover` de `stretch` — tous deux
-# remplissent la boîte, mais `cover` a ROGNÉ les bords, donc les marqueurs
-# disparaissent. Sans eux, les deux ajustements rendraient la même mesure.
-# Une mire à 24 i/s, pour une scène qui en fait 30 : les deux cadences ne
-# coïncident pas toujours, et c'est la cadence de la SOURCE qui doit convertir
-# l'instant en index — s'appuyer sur celle de la scène marcherait sur tout ce
-# qui précède et casserait au premier rush importé.
+# FRAMING pattern: 16:9, one frame, markers at the left and right edges. They tell `cover`
+# from `stretch`: both fill the box, but `cover` CROPPED the edges so the markers vanish.
+# A 24 fps pattern for a 30 fps scene: the SOURCE rate must convert instant to index; relying on
+# the scene's would pass everything above and break on the first imported rush.
 PATTERN_24 = str(_TMP / "video_checks_mire24.mkv")
 PATTERN_24_FPS, PATTERN_24_N = 24.0, 120
 
-# La mire à cadence VARIABLE : les frames que la source garde, sur une seconde
-# à 30 i/s, et le filtre `select` qui les retient. Les deux disent la MÊME
-# chose — l'une pour ffmpeg, l'autre pour l'oracle — et elles sont vérifiées
-# l'une contre l'autre à la fabrication plutôt que supposées d'accord.
+# VARIABLE frame-rate pattern: the frames the source keeps over one second at 30 fps, and the
+# `select` filter that retains them. Both say the SAME thing (one for ffmpeg, one for the oracle);
+# `test_pattern_vfr` checks the frame count rather than assuming agreement.
 PATTERN_VFR = str(_TMP / "video_checks_mire_vfr.mkv")
 VFR_FULL = str(_TMP / "video_checks_mire_vfr_plein.mkv")
 VFR_SOURCE_N = 30
 VFR_SELECT = "lt(n,5)+between(n,12,14)+gte(n,25)"
 VFR_KEPT = (0, 1, 2, 3, 4, 12, 13, 14, 25, 26, 27, 28, 29)
-# Le pas d'horodatage du Matroska, en secondes (vérifié : `time_base` 1/1000).
-# L'horodatage stocké est l'arrondi de l'instant réel, donc un instant nominal
-# peut se présenter jusqu'à un DEMI-pas sous l'horodatage de sa propre frame —
-# la frame 14 d'une source à 30 i/s est datée 0,467 s quand 14/30 vaut
-# 0,466667. C'est une propriété du CONTENEUR, pas du décodeur : l'oracle doit
-# l'accorder lui aussi, sinon il reprocherait au décodeur d'avoir raison.
+# Matroska timestamp step, in seconds (checked: `time_base` 1/1000). The stored timestamp is
+# the real instant rounded, so a nominal instant can sit up to HALF a step below its own frame's
+# timestamp: frame 14 of a 30 fps source is stamped 0.467 s while 14/30 is 0.466667. A property of
+# the CONTAINER: the oracle must allow for it or it would blame the decoder for being right.
 VFR_TICK = 0.001
 
 FRAMING = str(_TMP / "video_checks_cadrage.mkv")
 FRAMING_W, FRAMING_H = 320, 180
-MARKER = 16  # largeur des bandes-marqueurs, en pixels source
+MARKER = 16  # marker band width, in source pixels
 FPS = 30.0
 
 
-# ── fabrication des sources de contrôle ─────────────────────────────────────
+# ── building the test sources ───────────────────────────────────────────────
 
 
 def _encode_bgr0(
     path: str, width: int, height: int, images, fps: float = FPS
 ) -> None:
-    """Pousse des frames `bgr0` brutes dans un ffv1 SANS PERTE.
+    """Pushes raw `bgr0` frames into a LOSSLESS ffv1.
 
-    Sans perte et sans conversion : `bgr0` entre, `bgr0` sort, donc la couleur
-    qu'on a écrite est au bit celle qu'on relira. Une mire en H.264 serait
-    inutilisable — le sous-échantillonnage de chrominance déplacerait les
-    valeurs et l'égalité exacte n'aurait plus de sens.
+    `bgr0` in, `bgr0` out, so the color written is the color reread; H.264 chroma subsampling would
+    shift values and break exact equality.
     """
     proc = subprocess.Popen(
         [
@@ -126,16 +102,16 @@ def _encode_bgr0(
     for raw_bytes in images:
         proc.stdin.write(raw_bytes)
     proc.stdin.close()
-    assert proc.wait() == 0, f"la fabrication de {path} a échoué"
+    assert proc.wait() == 0, f"building {path} failed"
 
 
 def _pattern_color(k: int) -> tuple[int, int, int]:
-    """La couleur de la frame `k` : `(blue, green, red)` en ordre `bgr0`."""
+    """Color of frame `k`: `(blue, green, red)` in `bgr0` order."""
     return (k & 255, (k >> 8) & 255, RED_CONTROL)
 
 
 def _pattern_frames(count: int):
-    """Les `count` premières frames de la mire, en octets `bgr0` bruts."""
+    """The first `count` pattern frames, as raw `bgr0` bytes."""
     return (
         bytes([*_pattern_color(k), 255]) * (PATTERN_W * PATTERN_H)
         for k in range(count)
@@ -153,18 +129,11 @@ def _make_pattern_24() -> None:
 
 
 def _make_pattern_vfr() -> None:
-    """La mire codée en couleur, mais à cadence VARIABLE — et sans perte.
+    """The color-coded pattern at VARIABLE frame rate, still lossless.
 
-    Deux temps, parce que du rawvideo n'a pas d'horodatage : on écrit d'abord
-    une seconde de mire régulière, puis on en JETTE des frames en laissant
-    passer les horodatages des survivantes (`-fps_mode passthrough`). Les
-    écarts cessent alors d'être égaux sans qu'une seule couleur ait bougé —
-    ffv1 `bgr0` des deux côtés, donc l'égalité de couleur exacte tient encore.
-
-    La silhouette obtenue est celle d'un enregistrement d'écran : un début
-    dense, un trou, une bouffée, un grand trou, une fin dense. Et le conteneur
-    continue d'annoncer 30 i/s (vérifié) alors que le fichier n'a que 13 images
-    pour une seconde — c'est exactement ce mensonge que l'ancien calcul croyait.
+    Rawvideo has no timestamps: write one second of regular pattern, then DROP frames keeping the survivors'
+    timestamps (`-fps_mode passthrough`). The container still announces 30 fps (checked) with 13 frames in one
+    second: the lie the old computation believed.
     """
     _encode_bgr0(VFR_FULL, PATTERN_W, PATTERN_H, _pattern_frames(VFR_SOURCE_N))
     subprocess.run(
@@ -180,7 +149,7 @@ def _make_pattern_vfr() -> None:
 
 
 def _make_framing() -> None:
-    """Une frame 16:9 : marqueur vert à gauche, rouge à droite, gris au milieu."""
+    """One 16:9 frame: green marker left, red right, gray middle."""
     line = (
         bytes([0, 255, 0, 255]) * MARKER
         + bytes([128, 128, 128, 255]) * (FRAMING_W - 2 * MARKER)
@@ -189,7 +158,7 @@ def _make_framing() -> None:
     _encode_bgr0(FRAMING, FRAMING_W, FRAMING_H, [line * FRAMING_H])
 
 
-# ── briques de mesure ───────────────────────────────────────────────────────
+# ── measurement helpers ─────────────────────────────────────────────────────
 
 
 def _pixels(image: skia.Image) -> np.ndarray:
@@ -222,28 +191,24 @@ def _scene(layers: list[Layer], w: int = PATTERN_W, h: int = PATTERN_H,
 
 
 def _read_k(frame: np.ndarray, x: int = PATTERN_W // 2, y: int = PATTERN_H // 2) -> int:
-    """Le `k` que la couleur du pixel central encode — et le témoin vérifié.
+    """The `k` encoded by the center pixel's color, with the witness verified.
 
-    Le témoin rouge est contrôlé ICI plutôt que dans un contrôle à part : une
-    inversion rouge/bleu se présenterait comme un `k` absurde, et on veut que
-    le message nomme la vraie cause au lieu de parler d'un décalage temporel.
+    The red witness is checked HERE so a red/blue swap names its real cause instead of showing as
+    an absurd `k` (a time shift).
     """
     r, g, b = (int(v) for v in frame[y, x, :3])
     assert r == RED_CONTROL, (
-        f"témoin rouge lu à {r} au lieu de {RED_CONTROL} — "
-        f"ordre des canaux faux (rgb0 au lieu de bgr0 ?), pixel RGB=({r},{g},{b})"
+        f"red witness read as {r} instead of {RED_CONTROL} — "
+        f"wrong channel order (rgb0 instead of bgr0?), pixel RGB=({r},{g},{b})"
     )
     return b + (g << 8)
 
 
 def _ffmpeg_extract(path: str, index: int, width: int, height: int) -> bytes:
-    """Les octets `bgr0` de la frame `index`, par une commande ffmpeg DIRECTE.
+    """`bgr0` bytes of frame `index`, from a DIRECT ffmpeg command.
 
-    La référence d'un contrôle ne peut pas être produite par le code qu'elle
-    juge : cette extraction n'emprunte rien au décodeur — pas son processus
-    persistant, pas son repositionnement biaisé, pas son tampon. `trim` compte
-    les frames lui-même depuis le début du flux, ce qui est lent mais
-    indiscutable.
+    A reference cannot come from the code it judges: nothing borrowed from the decoder. `trim` counts frames
+    from the stream start: slow but unquestionable.
     """
     raw_bytes = subprocess.run(
         [
@@ -256,13 +221,13 @@ def _ffmpeg_extract(path: str, index: int, width: int, height: int) -> bytes:
     ).stdout
     expected = width * height * 4
     assert len(raw_bytes) == expected, (
-        f"frame {index} : {len(raw_bytes)} octets extraits, {expected} attendus"
+        f"frame {index}: {len(raw_bytes)} bytes extracted, {expected} expected"
     )
     return raw_bytes
 
 
 def _ffmpeg_children() -> list[str]:
-    """Les PID des processus ffmpeg encore enfants de celui-ci."""
+    """PIDs of ffmpeg processes still children of this one."""
     found = subprocess.run(
         ["pgrep", "-P", str(os.getpid()), "ffmpeg"],
         capture_output=True, text=True, check=False,
@@ -271,26 +236,23 @@ def _ffmpeg_children() -> list[str]:
 
 
 def _rss_ko() -> int:
-    """La mémoire résidente du processus, en Ko, lue dans `/proc`."""
+    """Resident memory of the process in KB, read from `/proc`."""
     for line in Path("/proc/self/status").read_text().splitlines():
         if line.startswith("VmRSS:"):
             return int(line.split()[1])
-    raise RuntimeError("VmRSS introuvable")
+    raise RuntimeError("VmRSS not found")
 
 
-# ── 1. la mire : le temps vérifié EXACTEMENT ────────────────────────────────
+# ── the pattern: time verified EXACTLY ──────────────────────────────────────
 
 
 def test_pattern_time() -> None:
-    """À l'instant `t`, le calque montre EXACTEMENT la frame attendue.
+    """At time `t`, the layer shows EXACTLY the expected frame.
 
-    Les quatre situations que le modèle doit porter séparément : source alignée
-    sur le montage, source décalée (`source_start`), calque qui ne commence pas
-    à `t = 0`, et les deux bouts de l'extrait. Les trois premières se
-    confondent quand le montage commence à zéro — c'est justement le cas sur
-    lequel il ne faut PAS s'appuyer.
+    Covers aligned source, shifted source (`source_start`), a layer not starting at `t = 0`, and both clip
+    ends; the first three coincide when the edit starts at zero, so do not lean on that case.
     """
-    # (libellé, source_start, layer.start, t, k attendu)
+    # (label, source_start, layer.start, t, expected k)
     cases = [
         ("source_start=0, calque à 0", 0.0, 0.0, 0.0, 0),
         ("source_start=0, calque à 0", 0.0, 0.0, 1.0, 30),
@@ -313,31 +275,28 @@ def test_pattern_time() -> None:
             f"calque={start:<4} → frame {seen} (attendu {expected})"
         )
         assert seen == expected, (
-            f"{label} : t={t} montre la frame {seen}, {expected} attendue — "
-            f"décalage de {seen - expected} frame(s)"
+            f"{label}: t={t} shows frame {seen}, {expected} expected — "
+            f"off by {seen - expected} frame(s)"
         )
 
-    # Le gel en fin de source : au-delà du dernier index la source n'a plus
-    # rien, et c'est sa dernière image qui reste — pas du noir, qu'on prendrait
-    # pour un bug de rendu.
+    # Freeze at the end of the source: past the last index the source has nothing and its last
+    # frame stays, not black (which would look like a render bug).
     after = _read_k(_pixels(render_frame(
         _scene([_video_layer(end=99.0)], duration=99.0), (PATTERN_N + 50) / FPS
     )))
     print(f"  au-delà de la source           → frame {after} (gel sur {PATTERN_N - 1})")
-    assert after == PATTERN_N - 1, f"après la fin : frame {after}"
+    assert after == PATTERN_N - 1, f"past the end: frame {after}"
 
 
 def test_different_frame_rate() -> None:
-    """Une source à 24 i/s dans une scène à 30 i/s montre quand même la bonne frame.
+    """A 24 fps source in a 30 fps scene still shows the right frame.
 
-    C'est la cadence de la SOURCE qui convertit un instant en index, jamais
-    celle de la scène. Tous les contrôles ci-dessus utilisent une source à 30
-    i/s dans une scène à 30 i/s, où les deux se confondent : sans ce
-    contrôle-là, prendre la mauvaise des deux passerait inaperçu.
+    The SOURCE rate converts an instant to an index, never the scene's; the other checks use 30 in 30,
+    where the two coincide.
     """
     dec = video_decoder(PATTERN_24)
     print(f"  source sondée à {dec.fps} i/s, {dec.frames} frames")
-    assert dec.fps == PATTERN_24_FPS, f"cadence sondée {dec.fps}"
+    assert dec.fps == PATTERN_24_FPS, f"probed frame rate {dec.fps}"
     scene = _scene([_video_layer(path=PATTERN_24, end=99.0)], duration=99.0)
     for frame_scene in (0, 15, 30, 45, 75):
         t = frame_scene / FPS
@@ -346,22 +305,20 @@ def test_different_frame_rate() -> None:
         print(f"  frame de scène {frame_scene:3d} (t={t:.4f}) → frame source "
               f"{seen:3d} (attendu {expected})")
         assert seen == expected, (
-            f"t={t} : frame source {seen}, {expected} attendue — la cadence de la "
-            "scène est-elle utilisée au lieu de celle de la source ?"
+            f"t={t}: source frame {seen}, {expected} expected — is the scene's rate "
+            "used instead of the source's?"
         )
     decoder.close_all()
 
 
-# ── 1 ter. l'index est en ordre de PRÉSENTATION ─────────────────────────────
+# ── the index is in PRESENTATION order ──────────────────────────────────────
 
 
 def _demuxed_pts(path: str) -> list[float]:
-    """Les instants de présentation DANS L'ORDRE OÙ LE CONTENEUR LES REND.
+    """Presentation timestamps IN THE ORDER THE CONTAINER RETURNS THEM.
 
-    Un démultiplexage nu, par une commande ffprobe à part, sans rien emprunter
-    au décodeur : la référence d'un contrôle ne peut pas venir du code qu'elle
-    juge. Un `pts_time` à `N/A` est ignoré ici — le cas est l'affaire du
-    décodeur, pas celle de ce contrôle-ci.
+    A bare ffprobe demux, nothing borrowed from the decoder. A `pts_time` of `N/A` is ignored (the
+    decoder's business).
     """
     output = subprocess.run(
         [
@@ -377,19 +334,11 @@ def _demuxed_pts(path: str) -> list[float]:
 
 
 def test_sorted_index() -> None:
-    """L'index est trié par instant de présentation, la source ne l'est PAS.
+    """The index is sorted by presentation time; the source is NOT.
 
-    C'est le piège central de l'indexation par horodatage, et il est
-    SILENCIEUX : un démultiplexeur rend les paquets en ordre de DÉCODAGE, parce
-    qu'une image B se décode après l'image qu'elle précède à l'écran. Un index
-    non trié n'empêche rien de fonctionner — les images se décodent, les
-    couleurs sont justes — il rend simplement une frame voisine mais fausse.
-
-    Les deux moitiés comptent. Que l'index SOIT trié ne prouve rien tout seul :
-    sur un flux intra-seul (nos mires ffv1) l'ordre de décodage est déjà
-    l'ordre de présentation, donc oublier le tri passerait inaperçu. Il faut
-    donc aussi montrer qu'au moins une source RÉORDONNE vraiment, sans quoi ce
-    contrôle est un contrôle toujours vert.
+    SILENT trap: a demuxer returns packets in DECODE order (a B-frame decodes after the frame it precedes on
+    screen). On an intra-only stream (our ffv1 patterns) decode order is already presentation order, so at
+    least one source must really REORDER, else this check is always green.
     """
     sources = [("mire", PATTERN), ("mire VFR", PATTERN_VFR), ("mire 24 i/s", PATTERN_24)]
     if REALISTIC.exists():
@@ -406,48 +355,42 @@ def test_sorted_index() -> None:
               f"{disorder:4d} paquets hors ordre de présentation à la sortie "
               f"du démultiplexeur")
         assert index == sorted(index), (
-            f"{label} : l'index n'est pas trié — le tri par horodatage de "
-            "présentation a-t-il été oublié ?"
+            f"{label}: index is not sorted — was the sort by presentation "
+            "timestamp forgotten?"
         )
         assert len(index) == len(raw) and all(
             abs(a - b) <= 1e-6 for a, b in zip(index, sorted_values)
         ), (
-            f"{label} : l'index ne reprend pas les horodatages démultiplexés "
-            "remis en ordre"
+            f"{label}: index does not match the demuxed timestamps "
+            "put back in order"
         )
 
     print(f"  {sum(reordered)} source(s) sur {len(sources)} réordonnent vraiment")
     assert any(reordered), (
-        "aucune source de contrôle ne sort en désordre : le tri n'est gardé par "
-        "rien ici, et l'oublier ne serait attrapé que par l'aller-retour "
-        "bit-exact sur la source H.264 réaliste (absente ?)"
+        "no control source comes out of order: nothing guards the sort here, and "
+        "forgetting it would only be caught by the bit-exact round trip on the "
+        "realistic H.264 source (absent?)"
     )
     decoder.close_all()
 
 
-# ── 1 bis. la cadence VARIABLE : l'avant/après ──────────────────────────────
+# ── variable frame rate: before/after ───────────────────────────────────────
 
 
 def _instant_vfr(rank: int) -> float:
-    """L'instant de présentation de la frame de rang `rank` de la mire VFR.
+    """Presentation instant of the frame of rank `rank` in the VFR pattern.
 
-    Par CONSTRUCTION, et non en interrogeant le fichier : la frame de rang
-    `rank` est la `VFR_KEPT[rank]`-ième d'une source à 30 i/s, donc elle
-    porte son horodatage, que le Matroska arrondit à la milliseconde. Un oracle
-    qui lirait l'index du décodeur ne jugerait plus rien.
+    By CONSTRUCTION, not by querying the file: it is the `VFR_KEPT[rank]`-th frame of a 30 fps source, with
+    its timestamp rounded to the millisecond by Matroska.
     """
     return round(VFR_KEPT[rank] / FPS / VFR_TICK) * VFR_TICK
 
 
 def _correct_vfr_rank(t: float) -> int:
-    """Le rang de la frame VISIBLE à l'instant `t` — la vérité attendue.
+    """Rank of the frame VISIBLE at time `t`: the expected truth.
 
-    « Visible » veut dire : la DERNIÈRE frame dont l'instant de présentation ne
-    dépasse pas `t`. On ne peut pas se fier à `pts + durée` : la mire VFR porte
-    des durées de paquet toutes égales à 0,033 s (vérifié) alors que ses écarts
-    réels vont jusqu'à 0,367 s, donc les intervalles `[pts, pts + durée)`
-    laissent de grands TROUS où aucune frame ne serait visible. Une frame tient
-    l'écran jusqu'à la suivante, pas jusqu'à la fin de sa durée annoncée.
+    The LAST frame whose presentation instant does not exceed `t`. `pts + duration` cannot be used: packet
+    durations are all 0.033 s (checked) while real gaps reach 0.367 s, leaving HOLES.
     """
     visible = [
         rank for rank in range(len(VFR_KEPT))
@@ -457,34 +400,26 @@ def _correct_vfr_rank(t: float) -> int:
 
 
 def _old_vfr_rank(t: float, dec) -> int:
-    """Le rang que l'ANCIEN calcul réclamait : `floor(t × fps)`, borné.
+    """The rank the OLD computation requested: `floor(t x fps)`, clamped.
 
-    Reproduit à l'identique, epsilon compris, pour que la colonne « avant » du
-    tableau soit celle qui tournait vraiment et non une caricature.
+    Reproduced exactly, epsilon included, so the "before" column is what really ran.
     """
     return max(0, min(math.floor(t * dec.fps + 1e-6), dec.frames - 1))
 
 
 def test_pattern_vfr() -> None:
-    """Sur une source à cadence VARIABLE, l'index montre la bonne frame.
+    """On a VARIABLE frame-rate source, the index shows the right frame.
 
-    C'est l'avant/après de la correction, et il se lit en couleurs : la frame
-    de rang `r` de la mire VFR est la couleur qui encode `VFR_KEPT[r]`, donc
-    « quelle frame est affichée » est une égalité EXACTE, pas une impression.
-
-    L'ancien calcul y dérivait silencieusement — le conteneur annonce 30 i/s,
-    le fichier n'a que 13 images pour une seconde — et le tableau donne, pour
-    chaque instant, la frame qu'il réclamait, celle que l'index rend, et celle
-    qui est juste. On vérifie les DEUX directions : que le nouvel index a
-    raison partout, et que l'ancien calcul avait tort quelque part. Sans la
-    seconde, la mire VFR pourrait être un fichier où rien ne se joue.
+    The before/after of the fix, in colors: frame rank `r` is the color encoding `VFR_KEPT[r]`. The old
+    computation drifted silently (container says 30 fps, file has 13 frames per second). BOTH directions are
+    checked: the new index is right everywhere and the old computation was wrong somewhere.
     """
     dec = video_decoder(PATTERN_VFR)
     print(f"  source annoncée à {dec.fps} i/s, index de {dec.frames} frames "
           f"pour {VFR_SOURCE_N / FPS:.3f} s")
     assert dec.frames == len(VFR_KEPT), (
-        f"index de {dec.frames} frames, {len(VFR_KEPT)} attendues — la mire "
-        "VFR n'a pas la silhouette prévue"
+        f"index of {dec.frames} frames, {len(VFR_KEPT)} expected — the "
+        "VFR pattern does not have the expected shape"
     )
 
     scene = _scene([_video_layer(path=PATTERN_VFR, end=99.0)], duration=99.0)
@@ -504,27 +439,26 @@ def test_pattern_vfr() -> None:
             f" │ dérive d'avant {diff:+.3f} s"
         )
         assert new_rank == correct, (
-            f"t={t} : l'index montre le rang {new_rank} "
-            f"({_instant_vfr(new_rank):.3f} s), le rang {correct} "
-            f"({_instant_vfr(correct):.3f} s) est visible à cet instant"
+            f"t={t}: the index shows rank {new_rank} "
+            f"({_instant_vfr(new_rank):.3f} s), rank {correct} "
+            f"({_instant_vfr(correct):.3f} s) is visible at that instant"
         )
     print(f"  {drifted} des {len(instants)} instants dérivaient avant la correction")
     assert drifted >= len(instants) // 2, (
-        f"l'ancien calcul ne dérivait que sur {drifted} instants — la mire VFR "
-        "ne met plus le défaut en évidence, le contrôle ne prouve rien"
+        f"the old computation drifted on only {drifted} instants — the VFR "
+        "pattern no longer exposes the defect, the check proves nothing"
     )
     decoder.close_all()
 
 
-# ── 2. séquentiel contre accès direct : l'état du décodeur ──────────────────
+# ── sequential vs direct access: decoder state ──────────────────────────────
 
 
 def test_sequential_vs_direct() -> None:
-    """Les mêmes frames, dans l'ordre puis mélangées → identiques AU PIXEL.
+    """The same frames, in order then shuffled, are identical to the PIXEL.
 
-    Le mélange contient des doublons exprès : ils sollicitent le souvenir de la
-    dernière frame rendue, qui est la seule optimisation capable de servir une
-    image périmée sans que rien ne le signale.
+    The shuffle holds duplicates on purpose: they exercise the last-frame memo, the one optimization able to
+    serve a stale image silently.
     """
     scene = _scene([_video_layer(end=99.0)], duration=99.0)
     indices = list(range(120))
@@ -547,26 +481,23 @@ def test_sequential_vs_direct() -> None:
         f"  {len(indices)} frames dans l'ordre, {len(mixed)} en désordre "
         f"(dont {len(mixed) - len(indices)} doublons) → {diffs} divergence(s)"
     )
-    assert diffs == 0, f"{diffs} frames diffèrent entre ordre et désordre"
+    assert diffs == 0, f"{diffs} frames differ between ordered and shuffled"
 
-    # Et le désordre doit montrer la BONNE frame, pas seulement la même qu'un
-    # parcours ordonné également faux : les deux chemins pourraient se tromper
-    # ensemble, la mire est là pour trancher dans l'absolu.
+    # The shuffle must also show the RIGHT frame: both paths could be wrong together, so the
+    # pattern settles it in absolute terms.
     wrong = [k for k in mixed if _read_k(ordered[k]) != k]
-    assert not wrong, f"frames dont la couleur ne correspond pas à l'index : {wrong[:5]}"
+    assert not wrong, f"frames whose color does not match the index: {wrong[:5]}"
     print("  et chacune encode bien son propre index (mire absolue)")
 
 
-# ── 3. l'aller-retour bit-exact sur une source H.264 réaliste ───────────────────────
+# ── bit-exact round trip on a realistic H.264 source ────────────────────────
 
 
 def test_round_trip_exact() -> None:
-    """Sans redimensionnement, le calque pose EXACTEMENT les octets d'ffmpeg.
+    """Without resizing, the layer lays down EXACTLY ffmpeg's bytes.
 
-    Scène 1920×1080, calque plein cadre, `stretch` : la boîte est la source
-    pixel pour pixel, donc rien ne doit redimensionner ni convertir. L'égalité
-    au bit n'est alors pas une chance, elle est structurelle — et c'est elle qui
-    prouve que `bgr0` des deux côtés ne cache aucune permutation de canaux.
+    1920x1080 scene, full-frame `stretch` layer: the box is the source pixel for pixel, so bit
+    equality is structural, not luck, and proves `bgr0` hides no channel permutation.
     """
     if not REALISTIC.exists():
         print(f"  source H.264 réaliste absente ({REALISTIC}) — contrôle SAUTÉ")
@@ -591,30 +522,23 @@ def test_round_trip_exact() -> None:
         touched_count = int((diff.reshape(-1, 4).max(axis=1) > 0).sum())
         per_channel = diff.reshape(-1, 4).max(axis=0)
         raise AssertionError(
-            f"frame {index} non bit-exacte : écart max par canal "
+            f"frame {index} not bit-exact: max diff per channel "
             f"B={per_channel[0]} G={per_channel[1]} R={per_channel[2]} "
-            f"filler={per_channel[3]}, {touched_count} pixels touchés sur "
+            f"filler={per_channel[3]}, {touched_count} pixels touched out of "
             f"{src_w * src_h} ({touched_count / (src_w * src_h):.4%})"
         )
     decoder.close_all()
 
 
-# ── 3 bis. l'image décodée est VRAIMENT opaque ──────────────────────────────
+# ── the decoded image is REALLY opaque ──────────────────────────────────────
 
 
 def test_opaque_fill() -> None:
-    """Une frame décodée couvre ce qu'elle recouvre, quel que soit son remplissage.
+    """A decoded frame covers what it overlays, whatever its filler byte.
 
-    Ce contrôle garde le piège le plus coûteux du décodeur. Le 4ᵉ octet de
-    `bgr0` est du remplissage et ffmpeg n'en garantit pas la valeur : 0xFF sur
-    un décodage H.264, 0x00 sur un ffv1 — justement le conteneur des mires
-    ci-dessus. Si le décodeur laisse passer un remplissage nul, Skia lit
-    l'image comme transparente.
-
-    Et le défaut est SILENCIEUX sur le chemin le plus naturel : posée sans
-    redimensionner, l'image garde quand même ses couleurs sur fond noir. Il ne
-    se révèle qu'à l'échelle. On teste donc les DEUX poses, sur un fond
-    magenta qu'une image réellement opaque doit masquer entièrement.
+    The 4th byte of `bgr0` is filler and ffmpeg does not guarantee it: 0xFF from H.264, 0x00 from ffv1. A zero
+    filler makes Skia read the image as transparent, SILENT unscaled, so BOTH placements are tested over a
+    magenta background a truly opaque image must hide.
     """
     for label, box_rect in (("pose directe", (FRAMING_W, FRAMING_H)),
                            ("pose redimensionnée", (FRAMING_W // 2, FRAMING_H * 2))):
@@ -628,25 +552,25 @@ def test_opaque_fill() -> None:
         canvas.clear(skia.ColorMAGENTA)
         canvas.drawImage(raster.image, 0, 0)
         frame = _pixels(surface.makeImageSnapshot())
-        # Le magenta est le seul endroit du plan où rouge et bleu sont hauts et
-        # le vert nul : la mire n'en contient aucun, il ne peut venir que du fond.
+        # Magenta is the only place where red and blue are high and green is zero: the pattern has
+        # none, so it can only come from the background.
         show_through = int((
             (frame[:, :, 0] > 200) & (frame[:, :, 1] < 60) & (frame[:, :, 2] > 200)
         ).sum())
         print(f"  {label:<22} boîte {box_w}×{box_h} : "
               f"{show_through} px de fond visibles à travers l'image")
         assert show_through == 0, (
-            f"{label} : {show_through} px laissent voir le fond — l'octet de "
-            "remplissage de bgr0 est pris pour un alpha transparent"
+            f"{label}: {show_through} px show the background through — the bgr0 "
+            "filler byte is taken for a transparent alpha"
         )
     decoder.close_all()
 
 
-# ── 4. les trois ajustements, mesurés sur les pixels ────────────────────────
+# ── the three fits, measured on pixels ──────────────────────────────────────
 
 
 def _fit_geometry(fit: str, box_w: int, box_h: int) -> dict:
-    """Ce que les PIXELS racontent d'un ajustement — jamais ce que dit le modèle."""
+    """What the PIXELS say about a fit, never what the model says."""
     scene = _scene(
         [_video_layer(path=FRAMING, end=99.0, fit=fit)],
         w=box_w, h=box_h, duration=99.0,
@@ -654,8 +578,8 @@ def _fit_geometry(fit: str, box_w: int, box_h: int) -> dict:
     frame = _pixels(render_frame(scene, 0.0))
     painted = frame[:, :, :3].max(axis=2) > 0
     ys, xs = np.nonzero(painted)
-    # Les marqueurs sont les bords de la SOURCE : vert pur à gauche, rouge pur
-    # à droite. Leur présence dit si les côtés ont survécu au cadrage.
+    # The markers are the SOURCE's edges: pure green left, pure red right. Their presence says
+    # whether the sides survived framing.
     green = (frame[:, :, 1] > 200) & (frame[:, :, 0] < 60) & (frame[:, :, 2] < 60)
     red = (frame[:, :, 0] > 200) & (frame[:, :, 1] < 60) & (frame[:, :, 2] < 60)
     return {
@@ -667,39 +591,35 @@ def _fit_geometry(fit: str, box_w: int, box_h: int) -> dict:
 
 
 def _check_cover(measure: dict, box_w: int, box_h: int) -> None:
-    """Remplit toute la boîte, et a ROGNÉ les côtés.
-
-    C'est le rognage qui sépare `cover` de `stretch` : tous deux remplissent la
-    boîte, seul `cover` perd les bords de la source.
-    """
-    assert measure["fill_ratio"] == 1.0, "cover laisse des trous"
+    """Fills the whole box, and CROPPED the sides (what separates `cover` from `stretch`)."""
+    assert measure["fill_ratio"] == 1.0, "cover leaves holes"
     assert not measure["markers"], (
-        "cover n'a rien rogné : les bords de la source sont encore là"
+        "cover cropped nothing: the source edges are still there"
     )
 
 
 def _check_contain(measure: dict, box_w: int, box_h: int) -> None:
-    """Laisse des bandes, et conserve toute la LARGEUR de la source."""
+    """Leaves bands, and keeps the source's full WIDTH."""
     expected = round(box_w * FRAMING_H / FRAMING_W)
-    assert measure["fill_ratio"] < 1.0, "contain ne laisse aucune bande"
+    assert measure["fill_ratio"] < 1.0, "contain leaves no bands"
     assert measure["width"] == box_w, (
-        f"contain : largeur peinte {measure['width']}, boîte {box_w}"
+        f"contain: painted width {measure['width']}, box {box_w}"
     )
     assert abs(measure["height"] - expected) <= 1, (
-        f"contain : hauteur peinte {measure['height']}, {expected} attendue"
+        f"contain: painted height {measure['height']}, {expected} expected"
     )
-    assert measure["markers"], "contain a rogné les bords, il ne doit pas"
+    assert measure["markers"], "contain cropped the edges, it must not"
 
 
 def _check_stretch(measure: dict, box_w: int, box_h: int) -> None:
-    """Remplit toute la boîte EN GARDANT les bords : il déforme au lieu de rogner."""
-    assert measure["fill_ratio"] == 1.0, "stretch laisse des trous"
-    assert measure["markers"], "stretch a rogné au lieu de déformer"
+    """Fills the whole box KEEPING the edges: it distorts instead of cropping."""
+    assert measure["fill_ratio"] == 1.0, "stretch leaves holes"
+    assert measure["markers"], "stretch cropped instead of distorting"
 
 
 def test_fits() -> None:
-    """Une source 16:9 dans une boîte 9:16 : `cover` rogne, `contain` bande, `stretch` déforme."""
-    box_w, box_h = 180, 320  # 9:16, et la source de cadrage est 16:9
+    """A 16:9 source in a 9:16 box: `cover` crops, `contain` bands, `stretch` distorts."""
+    box_w, box_h = 180, 320  # 9:16, and the framing source is 16:9
     checkers = {
         "cover": _check_cover,
         "contain": _check_contain,
@@ -715,11 +635,11 @@ def test_fits() -> None:
         fit_check(measure, box_w, box_h)
 
 
-# ── 5. les bornes temporelles ───────────────────────────────────────────────
+# ── time bounds ─────────────────────────────────────────────────────────────
 
 
 def test_time_bounds() -> None:
-    """Un calque vidéo sur `[1.0, 2.0)` à 30 i/s occupe exactement les frames 30 à 59."""
+    """A video layer on `[1.0, 2.0)` at 30 fps occupies exactly frames 30 to 59."""
     scene = _scene([_video_layer(start=1.0, end=2.0)], duration=3.0)
     occupied = [
         k for k in range(round(scene.duration * FPS))
@@ -727,24 +647,22 @@ def test_time_bounds() -> None:
     ]
     print(f"  frames non noires : {occupied[0]} à {occupied[-1]} ({len(occupied)} frames)")
     assert occupied == list(range(30, 60)), (
-        f"occupées {occupied[0]}..{occupied[-1]}, 30..59 attendues "
-        "— borne semi-ouverte [start, end) non respectée"
+        f"occupied {occupied[0]}..{occupied[-1]}, 30..59 expected "
+        "— half-open bound [start, end) not respected"
     )
 
 
-# ── 6. aucun processus ffmpeg orphelin ──────────────────────────────────────
+# ── no orphan ffmpeg process ────────────────────────────────────────────────
 
 
 def test_no_orphan_process() -> None:
-    """Un processus ouvert PENDANT le parcours, aucun APRÈS.
+    """One process open DURING the pass, none AFTER.
 
-    Les deux moitiés comptent autant : zéro processus après le rendu prouve
-    qu'on ne fuit pas, mais un seul processus pendant le rendu prouve qu'on
-    n'en lance pas un par frame — le piège que ce module existe pour éviter.
+    Zero after proves no leak; one during proves we do not launch one per frame.
     """
     decoder.close_all()
     before = _ffmpeg_children()
-    assert not before, f"des ffmpeg traînaient déjà : {before}"
+    assert not before, f"ffmpeg processes were already lingering: {before}"
 
     scene = _scene([_video_layer(end=2.0)], duration=2.0)
     sequence = frames(scene)
@@ -755,26 +673,26 @@ def test_no_orphan_process() -> None:
     after_end = _ffmpeg_children()
     print(f"  pendant le parcours : {len(during)} ffmpeg, après 21 frames : "
           f"{len(after_end)} — et les mêmes PID : {during == after_end}")
-    assert len(during) == 1, f"{len(during)} processus pour une source"
+    assert len(during) == 1, f"{len(during)} processes for one source"
     assert during == after_end, (
-        f"le processus a changé entre la frame 1 et la 21 ({during} → {after_end}) "
-        "— une invocation d'ffmpeg par frame ?"
+        f"the process changed between frame 1 and 21 ({during} → {after_end}) "
+        "— one ffmpeg invocation per frame?"
     )
 
-    list(sequence)  # on épuise la séquence : `frames` doit refermer en sortant
+    list(sequence)  # exhaust the sequence: `frames` must close on exit
     after = _ffmpeg_children()
     print(f"  après épuisement de `frames()` : {len(after)} ffmpeg")
-    assert not after, f"processus orphelins après rendu : {after}"
+    assert not after, f"orphan processes after render: {after}"
 
 
-# ── 7. la mémoire ne croît pas avec la durée ────────────────────────────────
+# ── memory does not grow with duration ──────────────────────────────────────
 
 
 def test_constant_memory() -> None:
-    """Rendre 600 frames ne doit pas faire enfler la mémoire résidente."""
+    """Rendering 600 frames must not inflate resident memory."""
     scene = _scene([_video_layer(end=99.0)], duration=20.0)
     sequence = frames(scene)
-    for _ in range(100):  # rodage : les allocations initiales ne comptent pas
+    for _ in range(100):  # warm-up: initial allocations do not count
         next(sequence)
     baseline_kb = _rss_ko()
     milestones = []
@@ -788,12 +706,12 @@ def test_constant_memory() -> None:
               f"({(rss - baseline_kb) / 1024:+.1f} Mo)")
     growth = (milestones[-1][1] - baseline_kb) / 1024
     assert growth < 20.0, (
-        f"la mémoire a crû de {growth:.1f} Mo sur 500 frames — "
-        "quelque chose retient les frames"
+        f"memory grew by {growth:.1f} MB over 500 frames — "
+        "something retains the frames"
     )
 
 
-# ── 8. le Transform traverse la vidéo ───────────────────────────────────────
+# ── Transform carries through video ─────────────────────────────────────────
 
 
 def _centroid(frame: np.ndarray) -> tuple[float, float]:
@@ -808,12 +726,9 @@ def _centroid(frame: np.ndarray) -> tuple[float, float]:
 
 
 def test_transform_video() -> None:
-    """Rotation, échelle et opacité sur un calque VIDÉO, vérifiées en nombres.
+    """Rotation, scale and opacity on a VIDEO layer, verified in numbers.
 
-    `Transform` s'applique au `Raster` et non au contenu : la vidéo doit donc
-    en hériter sans une ligne de plus. Le vérifier plutôt que le supposer est
-    tout l'intérêt de ce contrôle — et il mesure les mêmes grandeurs que
-    `compositor/checks.py` sur les titres.
+    `Transform` applies to the `Raster`, not the content, so video must inherit it with no extra line.
     """
     box_rect = dict(path=FRAMING, end=99.0, fit="stretch", x=30.0, y=35.0, w=40.0, h=30.0)
     scene_w = scene_h = 400
@@ -827,17 +742,17 @@ def test_transform_video() -> None:
     expected = round(scene_w * 0.40) * round(scene_h * 0.30)
     print(f"  repos : {rest_painted} px peints (boîte {expected})")
     assert abs(rest_painted - expected) <= max(scene_w, scene_h), (
-        f"au repos la vidéo couvre {rest_painted} px, {expected} attendus"
+        f"at rest the video covers {rest_painted} px, {expected} expected"
     )
 
-    # Rotation : une rotation pure CONSERVE la surface peinte.
+    # Rotation: a pure rotation PRESERVES the painted area.
     for angle in (15.0, 45.0, 90.0):
         seen = int((frame(Transform(rotation=angle))[:, :, :3].max(axis=2) > 0).sum())
         diff = (seen - rest_painted) / rest_painted
         print(f"  rotation {angle:5.1f}° : {seen} px peints ({diff:+.4%})")
-        assert abs(diff) < 0.02, f"rotation {angle}° : surface à {diff:+.4%}"
+        assert abs(diff) < 0.02, f"rotation {angle}°: area at {diff:+.4%}"
 
-    # Échelle : `scale_x = 2` double la largeur de la zone peinte.
+    # Scale: `scale_x = 2` doubles the painted width.
     ys, xs = np.nonzero(rest[:, :, :3].max(axis=2) > 0)
     rest_width = xs.max() - xs.min() + 1
     for factor in (2.0, 1.5):
@@ -846,35 +761,35 @@ def test_transform_video() -> None:
         rotated_width = xs2.max() - xs2.min() + 1
         ratio = rotated_width / rest_width
         print(f"  scale_x={factor} : largeur {rest_width} → {rotated_width} (×{ratio:.4f})")
-        assert abs(ratio - factor) < 0.05, f"scale_x={factor} rendu ×{ratio:.4f}"
+        assert abs(ratio - factor) < 0.05, f"scale_x={factor} rendered ×{ratio:.4f}"
 
-    # Translation : `dx`/`dy` déplacent le barycentre d'exactement `dx`/`dy`.
+    # Translation: `dx`/`dy` move the centroid by exactly `dx`/`dy`.
     base = _centroid(rest)
     seen = _centroid(frame(Transform(dx=40.0, dy=-25.0)))
     print(f"  dx=+40 dy=-25 : barycentre {base[0]:.2f},{base[1]:.2f} → "
           f"{seen[0]:.2f},{seen[1]:.2f}")
-    assert abs((seen[0] - base[0]) - 40.0) < 0.5, f"dx rendu {seen[0] - base[0]:+.3f}"
-    assert abs((seen[1] - base[1]) - -25.0) < 0.5, f"dy rendu {seen[1] - base[1]:+.3f}"
+    assert abs((seen[0] - base[0]) - 40.0) < 0.5, f"dx rendered {seen[0] - base[0]:+.3f}"
+    assert abs((seen[1] - base[1]) - -25.0) < 0.5, f"dy rendered {seen[1] - base[1]:+.3f}"
 
-    # Opacité : le gris du milieu de la mire vaut 128 ; à 0,4 d'opacité sur un
-    # fond noir il doit valoir 51. C'est la mesure, pas l'aspect, qui tranche.
+    # Opacity: the pattern's middle gray is 128; at 0.4 opacity on black it must be 51. The
+    # measurement, not the look, decides.
     center = (int(scene_h * 0.50), int(scene_w * 0.50))
     full = int(rest[center][0])
     translucent = int(frame(Transform(opacity=0.4))[center][0])
     print(f"  opacité 0,4 : canal R {full} → {translucent} "
           f"(attendu {round(full * 0.4)})")
     assert abs(translucent - full * 0.4) <= 2, (
-        f"opacité : {translucent} au lieu de {round(full * 0.4)} — "
-        "le pinceau ne traverse pas la vidéo"
+        f"opacity: {translucent} instead of {round(full * 0.4)} — "
+        "the paint does not carry through the video"
     )
     decoder.close_all()
 
 
-# ── 9. les deux chiffres de temps par frame ─────────────────────────────────
+# ── the two per-frame time figures ──────────────────────────────────────────
 
 
 def _demo_scene(duration: float) -> Scene:
-    """La scène de référence des mesures : portrait 1080×1920, `cover`, un titre."""
+    """Reference scene for the measurements: 1080x1920 portrait, `cover`, one title."""
     title = Layer(
         id="t", kind="title", z=10, start=0.0, end=99.0,
         x=8.0, y=70.0, width=84.0, height=14.0,
@@ -895,13 +810,10 @@ def _demo_scene(duration: float) -> Scene:
 
 @needs_fonts
 def test_timing_figures() -> None:
-    """Le temps par frame, en parcours séquentiel puis en accès direct désordonné.
+    """Time per frame, sequential pass then shuffled direct access.
 
-    Sans seuil : ce sont des CHIFFRES à rapporter, pas une assertion. Le seul
-    invariant qu'on affirme est l'ordre de grandeur relatif — un accès
-    désordonné paie des repositionnements, donc il doit coûter PLUS cher. S'il
-    coûtait pareil, c'est que le parcours séquentiel repositionnait déjà à
-    chaque frame.
+    No threshold: FIGURES to report. The one invariant asserted: shuffled access pays for repositioning so
+    it must cost MORE (else the sequential pass was repositioning every frame).
     """
     if not REALISTIC.exists():
         print(f"  source H.264 réaliste absente ({REALISTIC}) — contrôle SAUTÉ")
@@ -929,13 +841,13 @@ def test_timing_figures() -> None:
     print(f"  accès direct désordonné            : {shuffled_ms:7.2f} ms/frame")
     print(f"  surcoût du repositionnement        : ×{shuffled_ms / sequential:.1f}")
     assert shuffled_ms > sequential, (
-        "le désordre ne coûte pas plus cher que l'ordre — "
-        "le parcours séquentiel repositionne-t-il à chaque frame ?"
+        "shuffled access costs no more than ordered — "
+        "does the sequential pass reposition on every frame?"
     )
 
 
-# Lit toutes les frames de la source dans un processus fils et imprime combien
-# il en a lues avant la première erreur (ou la fin).
+# Reads all source frames in a child process and prints how many it read before the first
+# error (or the end).
 _STDIN_READER = """
 import sys
 from spell.io.decoder import video_decoder, DecoderError
@@ -953,7 +865,7 @@ print(read_count, n)
 
 
 def _frames_read_with_stdin_q(path: str) -> tuple[int, int]:
-    """(lues, attendues) par un fils dont le stdin porte un `q`."""
+    """(read, expected) by a child whose stdin carries a `q`."""
     env = {**os.environ, "PYTHONPATH": str(Path(decoder.__file__).parents[2])}
     output = subprocess.run(
         [sys.executable, "-c", _STDIN_READER, path],
@@ -963,17 +875,16 @@ def _frames_read_with_stdin_q(path: str) -> tuple[int, int]:
 
 
 def test_stdin_ignored() -> None:
-    """Un `q` sur le stdin du processus ne doit pas tronquer la lecture.
+    """A `q` on the process's stdin must not truncate the read.
 
-    ffmpeg lit stdin pour ses commandes clavier et quitte sur `q` ; sans
-    `-nostdin` le flux est coupé en silence (stderr part à DEVNULL). Falsifié :
-    sans l'option, ce contrôle voit moins de frames qu'attendu.
+    ffmpeg reads stdin for keyboard commands and quits on `q`; without `-nostdin` the stream is cut
+    silently. Falsified: without the option, this check sees fewer frames than expected.
     """
     read_count, expected_frames = _frames_read_with_stdin_q(PATTERN)
     print(f"  stdin « q » : {read_count}/{expected_frames} frames lues")
-    assert expected_frames >= 200, f"source trop courte ({expected_frames}) pour mesurer"
+    assert expected_frames >= 200, f"source too short ({expected_frames}) to measure"
     assert read_count == expected_frames, (
-        f"lecture tronquée : {read_count}/{expected_frames} frames avec un `q` sur stdin"
+        f"truncated read: {read_count}/{expected_frames} frames with a `q` on stdin"
     )
 
 
@@ -996,7 +907,7 @@ CHECKS = (
 
 
 def _make_realistic() -> None:
-    """La source H.264 synthétique : `testsrc2` encodé en High avec B-frames."""
+    """The synthetic H.264 source: `testsrc2` encoded High with B-frames."""
     subprocess.run(
         [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin",
@@ -1010,7 +921,7 @@ def _make_realistic() -> None:
 
 
 def setup_module(module=None) -> None:
-    """Fabrique les sources avant le premier contrôle (`pytest`), une fois."""
+    """Builds the sources once, before the first check (`pytest`)."""
     _make_pattern()
     _make_pattern_24()
     _make_pattern_vfr()

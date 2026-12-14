@@ -1,29 +1,15 @@
-"""Contrôles de l'encodeur — l'aller-retour se vérifie au BIT, pas à l'œil.
+"""Encoder checks: the round trip is verified to the BIT, not by eye.
 
     uv run pytest tests/oracles/test_encoder.py -s
 
-Le contrôle qui compte est l'ALLER-RETOUR SANS PERTE : la frame `k` ré-extraite
-de la vidéo doit être STRICTEMENT identique à `render_frame(scene, k / fps)`.
-C'est une égalité et non une ressemblance, parce que rien sur le trajet n'a le
-droit de convertir : `bgr0` d'un bout à l'autre, ffv1 l'accepte nativement,
-donc ni YUV ni sous-échantillonnage de chrominance.
+The check that matters: frame `k` re-extracted from the video is STRICTLY identical to
+`render_frame(scene, k / fps)`. Equality, not resemblance: `bgr0` end to end, natively
+accepted by ffv1, so no YUV and no chroma subsampling.
 
-Sa beauté est que la NATURE de l'écart nomme le bug — petits écarts sur les
-couleurs saturées : une conversion YUV s'est glissée là ; rouge et bleu
-échangés : l'ordre des octets ; écarts sur les seuls pixels semi-transparents :
-l'alpha prémultiplié mal déclaré ; une frame entièrement différente : un
-décalage d'indexation ; tout juste sauf la dernière : une erreur de compte.
-D'où les nombres imprimés à chaque passage, même quand ça marche : le jour où
-ça casse, ils désignent le coupable sans qu'on ait à chercher.
-
-La scène d'essai est bâtie pour que chacun de ces écarts soit VISIBLE : des
-couleurs saturées et asymétriques en rouge/bleu (un magenta se moquerait d'une
-inversion), un calque qui n'existe qu'au milieu de la séquence, un calque
-tourné, et un calque semi-opaque qui éprouve l'hypothèse d'alpha.
-
-La non-régression des 10 PNG de `compositor/demos.py` et `compositor/main.py`
-n'est pas ici : elle se mesure contre un rendu ANTÉRIEUR au changement, que le
-dépôt ne porte pas. Elle se fait par empreintes, hors de ce fichier.
+The NATURE of a mismatch names the bug: errors on saturated colors = YUV conversion; red and
+blue swapped = byte order; only semi-transparent pixels = misdeclared premultiplied alpha; a
+wholly different frame = indexing offset; all right but the last = count error. Hence the
+numbers printed on every run, even when green.
 """
 
 import inspect
@@ -64,34 +50,29 @@ from spell.scene import (
 )
 from tests.font_guard import needs_fonts
 
-# Dossier temporaire PROPRE à la session : les sorties ne vont jamais dans le dépôt.
+# Session-private temp folder: outputs never go into the repo.
 OUT = Path(tempfile.mkdtemp(prefix="spell_encoder_checks_"))
 
-# Largeur IMPAIRE, délibérément : `tobytes()` rend le tampon natif de la
-# surface, et une ligne complétée pour l'alignement y ajouterait des octets de
-# bourrage que le tube prendrait pour des pixels. Mesuré sans bourrage
-# (1081×33 : 142 692 octets, soit exactement 1081×33×4), mais une largeur
-# ronde ne le prouverait jamais.
+# ODD width, deliberately: `tobytes()` returns the surface's native buffer, and row padding
+# for alignment would add bytes the pipe would read as pixels. Measured with no padding
+# (1081x33: 142,692 bytes = exactly 1081x33x4), but a round width would never prove it.
 SCENE_WIDTH, SCENE_HEIGHT = 541, 961
 FPS = 30.0
 
-# 2 s à 30 i/s = 60 frames, indices 0 à 59. Le calque éphémère vit sur
-# [1,0 ; 2,0) : il doit donc occuper les frames 30 à 59, ce qui met sa borne
-# de SORTIE exactement sur la dernière frame — les deux pièges d'indexation
-# (décalage d'une frame, frame de trop ou de moins) tombent au même endroit.
+# 2 s at 30 fps = 60 frames, indices 0 to 59. The ephemeral layer lives on [1.0, 2.0), so it
+# fills frames 30 to 59: its OUT bound lands on the last frame, putting both indexing traps
+# (off by one, one too many or few) in the same place.
 DURATION = 2.0
 FLASH_START, FLASH_END = 1.0, 2.0
 
-# La bande de lignes que SEUL le calque éphémère peut atteindre, en fraction de
-# la hauteur. Détecter par les pixels et non par le modèle est tout l'intérêt :
-# interroger `active_layers` reviendrait à demander au suspect de témoigner.
+# Rows (as a fraction of height) that ONLY the ephemeral layer can reach. Detecting by pixels,
+# not by model, is the point: asking `active_layers` would let the suspect testify.
 FLASH_BAND = (0.72, 0.99)
 INK_THRESHOLD = 128
 
-# Couleurs SATURÉES et ASYMÉTRIQUES en rouge/bleu. Le saturé trahit une
-# conversion YUV, qui n'a pas de quoi représenter les primaires pleines ;
-# l'asymétrie trahit l'inversion des octets, qu'un magenta (#FF00FF, invariant
-# par échange R↔B) laisserait passer sans un mot.
+# SATURATED colors, ASYMMETRIC in red/blue. Saturation betrays a YUV conversion (it cannot
+# represent full primaries); asymmetry betrays a byte swap that magenta (#FF00FF, invariant
+# under R<->B) would let through silently.
 RED = Style(fill=SolidFill(color="#FF2A00"))
 BLUE = Style(fill=SolidFill(color="#0A5CFF"))
 WHITE = Style(
@@ -101,7 +82,7 @@ WHITE = Style(
 )
 
 
-# ── la scène d'essai ────────────────────────────────────────────────────────
+# ── the test scene ──────────────────────────────────────────────────────────
 
 
 def _title(
@@ -119,26 +100,23 @@ def _scene(
     duration: float = DURATION,
     fps: float = FPS,
 ) -> Scene:
-    """Trois calques, un piège chacun — la même scène sert tous les contrôles.
+    """Three layers, one trap each; the same scene serves every check.
 
-    Paramétrée plutôt que recopiée : les contrôles de mémoire et de temps
-    réclament d'autres tailles et d'autres durées, et deux scènes jumelles qui
-    divergeraient d'un détail rendraient leurs verdicts incomparables.
+    Parametrized, not copied: twin scenes drifting apart would make verdicts incomparable.
     """
     return Scene(
         width=width, height=height, fps=fps, duration=duration,
         layers=[
-            # Permanent, habillé : contour et ombre débordent de la boîte, donc
-            # le composite passe par le chemin du débord sur toute la séquence.
+            # Permanent, styled: stroke and shadow overflow the box, so the composite takes the
+            # overflow path for the whole sequence.
             Layer(
                 id="permanent", kind="title", z=1,
                 start=0.0, end=duration,
                 x=6.0, y=8.0, width=88.0, height=12.0,
                 content=_title("HILITE", WHITE, background_style=BLUE),
             ),
-            # Tourné, agrandi, SEMI-OPAQUE : l'opacité passe par le pinceau et
-            # produit des pixels mi-chemin du fond — exactement ceux sur
-            # lesquels un alpha prémultiplié mal déclaré se verrait.
+            # Rotated, enlarged, SEMI-OPAQUE: opacity goes through the paint and yields half-way
+            # pixels, exactly where a misdeclared premultiplied alpha would show.
             Layer(
                 id="rotated", kind="title", z=2,
                 start=0.0, end=duration,
@@ -147,7 +125,7 @@ def _scene(
                 transform=Transform(rotation=15.0, scale_x=1.25, scale_y=1.25,
                                     opacity=0.6),
             ),
-            # Éphémère, dans sa propre bande de lignes.
+            # Ephemeral, in its own band of rows.
             Layer(
                 id="flash", kind="title", z=3,
                 start=FLASH_START, end=FLASH_END,
@@ -158,24 +136,21 @@ def _scene(
     )
 
 
-# ── briques de mesure ───────────────────────────────────────────────────────
+# ── measurement helpers ─────────────────────────────────────────────────────
 
 
 def _bgra(raw_bytes: bytes, scene: Scene) -> np.ndarray:
-    """Les octets du tube en tableau (H, W, 4), dans l'ordre natif B, G, R, X."""
+    """Pipe bytes as an (H, W, 4) array, in native B, G, R, X order."""
     return np.frombuffer(raw_bytes, np.uint8).reshape(
         scene.height, scene.width, BYTES_PER_PIXEL
     )
 
 
 def _diff_report(rendered: bytes, reread: bytes, scene: Scene) -> dict:
-    """Tout ce qu'il faut pour NOMMER un écart, pas seulement le constater.
+    """Everything needed to NAME a mismatch, not just detect it.
 
-    Seuls les trois canaux de couleur sont comparés : le quatrième octet est
-    déclaré comme du remplissage de part et d'autre, Skia y laisse 255 et le
-    décodeur y met 0. Le comparer ferait échouer un aller-retour parfait sur un
-    octet qui ne porte aucune information — et l'hypothèse qui autorise à
-    l'ignorer est elle-même vérifiée, par `test_opacity`.
+    Only the three color channels are compared: the fourth byte is declared padding (Skia leaves
+    255, the decoder 0) and carries no information; `test_opacity` checks that assumption.
     """
     a = _bgra(rendered, scene).astype(np.int16)
     b = _bgra(reread, scene).astype(np.int16)
@@ -195,7 +170,7 @@ def _diff_report(rendered: bytes, reread: bytes, scene: Scene) -> dict:
 
 
 def _band_ink(image) -> int:
-    """Le nombre de pixels peints dans la bande réservée au calque éphémère."""
+    """Number of inked pixels in the band reserved for the ephemeral layer."""
     raw_bytes = np.frombuffer(image.tobytes(), np.uint8).reshape(
         image.height(), image.width(), BYTES_PER_PIXEL
     )
@@ -206,28 +181,26 @@ def _band_ink(image) -> int:
 
 
 def _rss_ko() -> int:
-    """La mémoire résidente du processus, en Ko — lue dans /proc, sans dépendance."""
+    """Resident memory of the process in KB, read from /proc (no dependency)."""
     for line in Path("/proc/self/status").read_text().splitlines():
         if line.startswith("VmRSS:"):
             return int(line.split()[1])
-    raise RuntimeError("VmRSS introuvable : la mesure ne peut pas être affirmée")
+    raise RuntimeError("VmRSS not found: the measurement cannot be asserted")
 
 
-# ── LE SIGNAL ───────────────────────────────────────────────────────────────
+# ── THE SIGNAL ──────────────────────────────────────────────────────────────
 
 
 @needs_fonts
 def test_round_trip_bit_exact() -> None:
-    """La frame ré-extraite est IDENTIQUE à celle rendue. Plusieurs frames.
+    """The re-extracted frame is IDENTICAL to the rendered one, on several frames.
 
-    La première, la dernière, et celle qui tombe pile sur la borne d'entrée du
-    calque éphémère : une seule frame juste ne dit rien, puisque chaque forme
-    d'échec frappe un endroit différent de la séquence.
+    First, last, and the ephemeral layer's entry boundary: each failure mode hits a different
+    place, so one right frame proves nothing.
     """
     scene = _scene()
-    # `pixel_format` EXPLICITE : l'égalité au bit est une propriété du couple
-    # (ffv1, bgr0), pas du défaut de l'encodeur — qui est `yuv420p` pour la
-    # sortie, et ne l'aurait donc pas préservée.
+    # EXPLICIT `pixel_format`: bit equality is a property of the (ffv1, bgr0) pair, not of the
+    # encoder default (`yuv420p`), which would not have preserved it.
     out_path = encode(scene, OUT / "encoder_signal.mkv", pixel_format=PIXEL_FORMAT)
     last = frame_count(scene) - 1
     boundary = round(FLASH_START * scene.fps)
@@ -238,68 +211,62 @@ def test_round_trip_bit_exact() -> None:
               f"{details['max_G']}/{details['max_R']}  "
               f"pixels touchés {details['pixels']}  {details.get('first', '')}")
         assert details["pixels"] == 0, (
-            f"frame {k} : l'aller-retour n'est pas au bit — {details}"
+            f"frame {k}: round trip is not bit-exact — {details}"
         )
 
 
-# ── les sept contrôles ──────────────────────────────────────────────────────
+# ── the seven checks ────────────────────────────────────────────────────────
 
 
 @needs_fonts
 def test_frame_count() -> None:
-    """Le conteneur annonce exactement `round(duration * fps)` frames.
+    """The container reports exactly `round(duration * fps)` frames.
 
-    Lu par `ffprobe -count_frames`, qui DÉCODE pour compter : un compte écrit
-    dans l'en-tête ne prouverait que l'intention de l'encodeur.
+    Read by `ffprobe -count_frames`, which DECODES to count; a header count would prove only intent.
     """
     for duration, expected in ((2.0, 60), (2.49, 75), (2.51, 75)):
         scene = _scene(duration=duration)
-        # 2,49 s et 2,51 s encadrent 75,0 frames : l'arrondi au plus proche en
-        # rend 75 des deux côtés, là où un plafonnement en rendrait 76 à
-        # gauche. C'est la durée qui fait foi, pas la grille.
-        assert frame_count(scene) == expected, "le compte du modèle a changé"
+        # 2.49 s and 2.51 s bracket 75.0 frames: round-to-nearest gives 75 on both sides, where a
+        # ceiling would give 76 on the left. Duration rules, not the grid.
+        assert frame_count(scene) == expected, "model frame count changed"
         probed = probe(encode(scene, OUT / "encoder_compte.mkv"))
         print(f"  durée {duration} s → modèle {expected}, conteneur {probed['frames']}")
         assert probed["frames"] == expected, (
-            f"durée {duration} s : {probed['frames']} frames dans le conteneur, "
-            f"{expected} attendues"
+            f"duration {duration} s: {probed['frames']} frames in the container, "
+            f"{expected} expected"
         )
 
 
 @needs_fonts
 def test_frame_rate_and_duration() -> None:
-    """`fps` exactement celle de la scène, durée à moins d'une période près."""
+    """`fps` is exactly the scene's; duration within one period."""
     scene = _scene()
-    # `pixel_format=PIXEL_FORMAT` explicite : le défaut de sortie est désormais
-    # `yuv420p`, et ce contrôle prouve précisément l'absence de conversion — il
-    # doit donc réclamer le format du tube pour que l'assertion ait un sens.
+    # Explicit `pixel_format=PIXEL_FORMAT`: the output default is `yuv420p`, and this check
+    # proves there is NO conversion, so it must request the pipe's format to mean anything.
     probed = probe(encode(scene, OUT / "encoder_cadence.mkv", pixel_format=PIXEL_FORMAT))
     period = 1.0 / scene.fps
     print(f"  fps {probed['fps']} (scène {scene.fps})  durée {probed['duration']:.4f} s "
           f"(scène {scene.duration})  pix_fmt {probed['pix_fmt']}  "
           f"{probed['width']}×{probed['height']}")
-    assert probed["fps"] == scene.fps, f"cadence {probed['fps']} au lieu de {scene.fps}"
+    assert probed["fps"] == scene.fps, f"frame rate {probed['fps']} instead of {scene.fps}"
     assert abs(probed["duration"] - scene.duration) < period, (
-        f"durée {probed['duration']} s, écart supérieur à une frame"
+        f"duration {probed['duration']} s, off by more than one frame"
     )
     assert (probed["width"], probed["height"]) == (scene.width, scene.height), (
-        "la largeur impaire a été rabotée en route"
+        "the odd width was trimmed on the way"
     )
     assert probed["pix_fmt"] == PIXEL_FORMAT, (
-        f"la piste est en {probed['pix_fmt']} : quelque chose a converti, et "
-        f"l'égalité au bit n'était alors qu'une chance"
+        f"the track is {probed['pix_fmt']}: something converted, and "
+        f"bit equality was then only luck"
     )
 
 
 @needs_fonts
 def test_layer_bounds() -> None:
-    """Un calque sur [1,0 ; 2,0) à 30 i/s occupe EXACTEMENT les frames 30 à 59.
+    """A layer on [1.0, 2.0) at 30 fps occupies EXACTLY frames 30 to 59.
 
-    Deux mesures, par les PIXELS dans les deux cas. Le balayage complet se fait
-    sur `frames()`, là où vit l'indexation ; les trois frames décisives — la
-    dernière d'avant, la première d'après, la dernière de la séquence — sont
-    reprises sur la vidéo DÉCODÉE, pour que la chaîne entière soit jugée et pas
-    seulement le générateur.
+    Measured on PIXELS: a full sweep on `frames()`, then the three decisive frames (last before,
+    first after, last) on the DECODED video, so the whole chain is judged.
     """
     scene = _scene()
     present = [_band_ink(image) > 0 for image in frames(scene)]
@@ -309,7 +276,7 @@ def test_layer_bounds() -> None:
     print(f"  rendu : frames {seen_frames[0]} à {seen_frames[-1]} ({len(seen_frames)} frames), "
           f"attendu {expected_frames[0]} à {expected_frames[-1]} ({len(expected_frames)})")
     assert seen_frames == expected_frames, (
-        f"le calque éphémère occupe {seen_frames[0]}–{seen_frames[-1]} au lieu de "
+        f"the ephemeral layer occupies {seen_frames[0]}–{seen_frames[-1]} instead of "
         f"{expected_frames[0]}–{expected_frames[-1]}"
     )
 
@@ -325,20 +292,17 @@ def test_layer_bounds() -> None:
         print(f"  décodé : frame {k} → {ink} pixels d'encre, attendu "
               f"{'du' if should_show else 'rien'}")
         assert (ink > 0) is should_show, (
-            f"frame {k} décodée : {ink} pixels d'encre, le calque devrait "
-            f"être {'présent' if should_show else 'absent'}"
+            f"decoded frame {k}: {ink} ink pixels, the layer should be "
+            f"{'present' if should_show else 'absent'}"
         )
 
 
 @needs_fonts
 def test_opacity() -> None:
-    """Toute frame produite a un alpha de 255 PARTOUT.
+    """Every produced frame has alpha 255 EVERYWHERE.
 
-    C'est l'hypothèse qui autorise à déclarer le quatrième octet comme du
-    remplissage, et donc à ne jamais avoir à dé-multiplier l'alpha de Skia.
-    Elle tient parce que `blank_surface()` efface au noir OPAQUE — mais une hypothèse
-    non vérifiée est une hypothèse qui se brisera en silence, et le calque
-    semi-opaque de la scène est précisément là pour la mettre à l'épreuve.
+    This justifies declaring the fourth byte as padding, so Skia's alpha is never divided back out. It holds
+    because `blank_surface()` clears to OPAQUE black; the semi-opaque layer tests it.
     """
     scene = _scene()
     worst = 255
@@ -347,42 +311,36 @@ def test_opacity() -> None:
         minimum = int(alpha.min())
         worst = min(worst, minimum)
         assert minimum == 255, (
-            f"frame {k} : alpha descend à {minimum} sur "
-            f"{int((alpha < 255).sum())} pixels — l'export sans alpha n'est "
-            f"plus légitime"
+            f"frame {k}: alpha drops to {minimum} on "
+            f"{int((alpha < 255).sum())} pixels — alpha-free export is "
+            f"no longer legitimate"
         )
     print(f"  {frame_count(scene)} frames, alpha minimal observé {worst}")
 
 
 def _weight_kb(scene: Scene, retained_frames: int) -> int:
-    """Ce que coûteraient `retained_frames` frames de cette scène, en Ko."""
+    """Cost in KB of `retained_frames` frames of this scene."""
     frame_bytes = scene.width * scene.height * BYTES_PER_PIXEL
     return retained_frames * frame_bytes // 1024
 
 
 @needs_fonts
 def test_constant_memory() -> None:
-    """La mémoire ne croît pas avec la durée — prouvé par la MESURE.
+    """Memory does not grow with duration, proved by MEASUREMENT.
 
-    Deux encodages de même taille d'image, dans un rapport de dix sur la durée.
-    Le seuil est volontairement exprimé en nombre de FRAMES VIVANTES et non en
-    fraction de ce qu'une liste coûterait : une borne en fraction se relâcherait
-    d'autant que la séquence s'allonge, alors que l'invariant à prouver est que
-    la durée n'entre pas dans l'équation.
+    Two encodes at the same frame size, durations 10:1. The threshold is a number of LIVE FRAMES,
+    not a fraction of what a list would cost: a fraction loosens as the sequence lengthens.
 
-    La mesure finit par son ÉTALONNAGE, et c'est le morceau qui compte : une
-    sonde qui rend « +0 Ko » ne prouve rien tant qu'on n'a pas montré qu'elle
-    sait voir quelque chose. On retient donc délibérément la séquence dans une
-    liste, et la sonde doit s'en apercevoir. Étalonnée APRÈS les encodages :
-    libérer 120 Mio avant les aurait fait tourner dans une réserve déjà
-    concédée par l'allocateur, et un encodeur qui matérialiserait tout y
-    passerait inaperçu.
+    It ends with CALIBRATION: a probe reading "+0 KB" proves nothing until shown able to see
+    something, so the sequence is deliberately retained in a list and the probe must notice. Done
+    AFTER the encodes: freeing 120 MiB first would hide a materializing encoder in a reserve the
+    allocator already conceded.
     """
     assert inspect.isgenerator(frames(_scene())), (
-        "frames() n'est pas un générateur : toute la séquence est en mémoire"
+        "frames() is not a generator: the whole sequence is in memory"
     )
-    # Un premier encodage pour chauffer : polices, Skia et l'allocateur
-    # réservent au premier passage, et cette réserve n'est pas de la croissance.
+    # A first encode to warm up: fonts, Skia and the allocator reserve on first use, and that
+    # reserve is not growth.
     encode(_scene(width=540, height=960, duration=0.5), OUT / "encoder_chauffe.mkv")
     growth_by_duration = {}
     for duration in (2.0, 20.0):
@@ -395,12 +353,12 @@ def test_constant_memory() -> None:
               f"{before + growth} Ko (+{growth}) ; la séquence retenue "
               f"pèserait {_weight_kb(scene, n)} Ko")
         assert growth < _weight_kb(scene, 3), (
-            f"{duration} s : la mémoire a crû de {growth} Ko, soit plus de "
-            f"trois frames vivantes — l'encodeur en retient"
+            f"{duration} s: memory grew by {growth} KB, more than "
+            f"three live frames — the encoder retains them"
         )
     assert growth_by_duration[20.0] <= max(growth_by_duration[2.0], 0) + 2048, (
-        f"dix fois plus de frames ont coûté {growth_by_duration[20.0]} Ko contre "
-        f"{growth_by_duration[2.0]} Ko : la mémoire suit la durée"
+        f"ten times the frames cost {growth_by_duration[20.0]} KB against "
+        f"{growth_by_duration[2.0]} KB: memory follows duration"
     )
 
     scene = _scene(width=540, height=960, duration=2.0)
@@ -412,21 +370,17 @@ def test_constant_memory() -> None:
     print(f"  étalonnage : {frame_count(scene)} frames RETENUES dans une liste "
           f"→ RSS +{seen} Ko pour {expected} Ko de pixels")
     assert seen > expected / 2, (
-        f"la sonde n'a vu que {seen} Ko en retenant {expected} Ko de frames : "
-        f"elle ne mesure rien, et les verdicts ci-dessus ne valent rien"
+        f"the probe saw only {seen} KB while retaining {expected} KB of frames: "
+        f"it measures nothing, and the verdicts above are worthless"
     )
 
 
 @needs_fonts
 def test_ffmpeg_failure_raises() -> None:
-    """Une invocation invalide LÈVE, avec la plainte d'ffmpeg dedans.
+    """An invalid invocation RAISES, carrying ffmpeg's complaint (no silent truncated file).
 
-    Un encodeur qui échoue en silence laisse un fichier tronqué que personne ne
-    remarque avant la livraison. Deux façons de rater, qui ne se ressemblent
-    pas : un codec inconnu, qu'ffmpeg refuse AVANT d'ouvrir le tube — l'écriture
-    de la première frame part alors dans le vide et doit malgré tout remonter la
-    cause réelle ; et un conteneur qui ne sait pas porter ffv1, refusé au
-    moment de l'écriture.
+    Two failures: an unknown codec, refused BEFORE the pipe opens (the first frame write goes
+    nowhere yet must surface the real cause), and a container that cannot carry ffv1.
     """
     scene = _scene(duration=1 / FPS)
     for label, kwargs, path in (
@@ -438,43 +392,38 @@ def test_ffmpeg_failure_raises() -> None:
         except EncoderError as e:
             first_line = str(e).strip().splitlines()[-1]
             print(f"  {label} → EncoderError : {first_line[:96]}")
-            assert "ffmpeg" in str(e), "la commande fautive n'est pas dans l'exception"
-            assert first_line, "l'exception ne porte pas le stderr d'ffmpeg"
+            assert "ffmpeg" in str(e), "the faulty command is not in the exception"
+            assert first_line, "the exception does not carry ffmpeg's stderr"
             continue
-        raise AssertionError(f"{label} : aucune exception, l'échec est silencieux")
+        raise AssertionError(f"{label}: no exception, the failure is silent")
 
 
 @needs_fonts
 def test_render_non_regression() -> None:
-    """`render_frame` est intact : `frames()` n'est que sa répétition.
+    """`render_frame` is intact: frame `k` of `frames()` is EXACTLY `render_frame(scene, k / fps)`.
 
-    La vraie non-régression se joue sur les 10 PNG, par empreintes, hors d'ici
-    (ce fichier n'a pas de référence d'avant le changement). Ce contrôle garde
-    le point de jonction : la frame `k` de la séquence doit être EXACTEMENT
-    celle que `render_frame` rend à `k / fps`, sinon le générateur a introduit
-    un échantillonnage de son cru.
+    Otherwise the generator introduced sampling of its own.
     """
     scene = _scene()
     for k, image in enumerate(frames(scene)):
         expected = render_frame(scene, k / scene.fps).tobytes()
         assert image.tobytes() == expected, (
-            f"frame {k} : la séquence diverge de render_frame(scene, {k}/fps)"
+            f"frame {k}: sequence diverges from render_frame(scene, {k}/fps)"
         )
     print(f"  {frame_count(scene)} frames identiques à render_frame(scene, k/fps)")
 
 
-# ── les mesures, sans seuil ─────────────────────────────────────────────────
+# ── measurements, no threshold ──────────────────────────────────────────────
 
 
 def measure_time() -> None:
-    """Le temps par frame et le total pour 10 s en 1080×1920.
+    """Time per frame and total for 10 s at 1080x1920.
 
-    Sans seuil : c'est le chiffre qui décidera si le cache de rastérisation doit
-    passer devant le reste de la feuille de route. Le rendu est mesuré à part de
-    l'encodage, sinon on ne saurait pas lequel des deux coûte.
+    No threshold: the figure decides whether the rasterization cache moves up the roadmap.
+    Rendering is timed apart from encoding, to know which one costs.
     """
     scene = _scene(width=1080, height=1920, duration=10.0)
-    render_frame(scene, 0.0)  # chauffe : la première frame paie les polices
+    render_frame(scene, 0.0)  # warm-up: the first frame pays for fonts
     origin = time.perf_counter()
     raw_bytes = sum(len(image.tobytes()) for image in frames(scene))
     rendered = time.perf_counter() - origin
@@ -491,11 +440,10 @@ def measure_time() -> None:
 
 
 def demo() -> None:
-    """La vidéo à regarder : un calque qui apparaît et disparaît, un transformé.
+    """The video to watch: one layer appearing and disappearing, one transformed.
 
-    En ffv1 pour rester la sortie du contrat, et en H.264 à côté parce qu'un
-    .mkv en ffv1 ne s'ouvre pas dans un navigateur — c'est la même scène, pas
-    la même destination.
+    ffv1 stays the contract output; H.264 alongside because an ffv1 .mkv does not open in a
+    browser (same scene, different destination).
     """
     scene = _scene(width=1080, height=1920, duration=4.0)
     for name, kwargs in (
@@ -508,14 +456,13 @@ def demo() -> None:
               f"{frame_count(scene)} frames, {scene.duration} s)")
 
 
-# ── le court-circuit de l'audio (étape 1) ───────────────────────────────────
+# ── audio short circuit ─────────────────────────────────────────────────────
 
 
-# La commande attendue pour une scène SANS audio, écrite EN DUR : c'est l'oracle
-# du court-circuit, et il doit être indépendant du code qu'il juge — comparer
-# `_command` à `_command` ne prouverait rien. `-an` y figure, et c'est le point :
-# une scène muette sort exactement comme avant que l'audio existe. Les valeurs
-# viennent de `_scene()` : 541×961, 30.0 i/s, ffv1 en sortie yuv420p.
+# Expected command for a scene WITHOUT audio, written LITERALLY: it is the short circuit's
+# oracle and must be independent of the code it judges (comparing `_command` to `_command`
+# proves nothing). `-an` is the point: a silent scene comes out exactly as before audio
+# existed. Values come from `_scene()`: 541x961, 30.0 fps, ffv1 output in yuv420p.
 SILENT_COMMAND = [
     "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
     "-f", "rawvideo",
@@ -531,56 +478,46 @@ SILENT_COMMAND = [
 
 
 def test_command_short_circuit() -> None:
-    """`_command` rend EXACTEMENT la liste d'avant, `-an` compris, sans audio.
+    """`_command` returns EXACTLY the literal list, `-an` included, without audio.
 
-    C'est le contrôle le plus fort du lot : il échoue en millisecondes, sans
-    ffmpeg ni fichier, avec un message qui nomme l'élément qui a bougé. Une liste
-    « équivalente » ne suffit pas — la discipline du projet n'est pas « le
-    résultat se ressemble », c'est « le chemin est le même ». La liste attendue
-    est écrite EN DUR : la comparer à `_command` reviendrait à demander au
-    suspect de témoigner.
+    Fails in milliseconds with no ffmpeg or file, and the message names the element that moved.
+    The discipline is "the path is the same", not "the result looks alike".
     """
     actual = _command(_scene(), "x.mkv", "ffv1", "yuv420p")
-    # Élément par élément, plutôt qu'une égalité de listes : le message doit dire
-    # LEQUEL a changé, pas seulement que « ça a changé ».
+    # Element by element rather than list equality: the message must say WHICH one changed.
     assert len(actual) == len(SILENT_COMMAND), (
-        f"{len(actual)} arguments au lieu de {len(SILENT_COMMAND)} :\n"
-        f"  obtenu  : {actual}\n  attendu : {SILENT_COMMAND}"
+        f"{len(actual)} arguments instead of {len(SILENT_COMMAND)}:\n"
+        f"  got      : {actual}\n  expected : {SILENT_COMMAND}"
     )
     for i, (a, b) in enumerate(zip(SILENT_COMMAND, actual)):
         assert a == b, (
-            f"argument {i} : {b!r} au lieu de {a!r} — le court-circuit "
-            f"bit-exact de la scène sans audio a bougé"
+            f"argument {i}: {b!r} instead of {a!r} — the bit-exact "
+            f"short circuit for a scene without audio moved"
         )
     print(f"  {len(actual)} arguments, identiques à la liste littérale (\"-an\" compris)")
 
 
 def test_scene_empty_audio() -> None:
-    """`Scene` sans argument `audio` : une LISTE vide, pas un flottant proche de zéro.
+    """A `Scene` with no `audio` argument has an empty LIST, not a near-zero float.
 
-    C'est le niveau 1 du court-circuit : la liste vide par défaut fait passer
-    tout appelant existant sans qu'il change. Le distinguer d'un `0.0` n'est pas
-    une coquetterie — `if not scene.audio` est un test EXACT, ce qu'une
-    comparaison de flottants n'est jamais.
+    The empty default lets every existing caller through unchanged. `if not scene.audio` is an
+    EXACT test, which a float comparison never is.
     """
     scene = _scene()
     assert isinstance(scene.audio, list), (
-        f"`Scene.audio` est un {type(scene.audio).__name__}, pas une liste"
+        f"`Scene.audio` is a {type(scene.audio).__name__}, not a list"
     )
-    assert scene.audio == [], f"`Scene().audio` vaut {scene.audio!r}, pas []"
-    assert not scene.audio, "la liste vide ne doit pas être tenue pour vraie"
+    assert scene.audio == [], f"`Scene().audio` is {scene.audio!r}, not []"
+    assert not scene.audio, "the empty list must not be considered truthy"
     print(f"  scene.audio == {scene.audio!r}, de type {type(scene.audio).__name__}")
 
 
 @needs_fonts
 def test_audio_produces_track() -> None:
-    """Une scène qui PORTE de l'audio produit un livrable QUI A une piste audio.
+    """A scene that CARRIES audio produces a deliverable WITH an audio track.
 
-    Ce contrôle REMPLACE `test_audio_non_implemente` (étape 1), qui exigeait une
-    `NotImplementedError` : à l'étape 2 une scène sonore ne lève plus, elle rend
-    du son. Le muxage en `-c:v copy` encode l'AAC UNE SEULE FOIS à la fusion — et
-    c'est bien là, sur le CONTENEUR, que la piste se lit : `ffprobe` doit y
-    trouver un flux audio de la longueur du montage, pas un fichier muet.
+    AAC is encoded ONCE, at the `-c:v copy` mux, so the track is read on the CONTAINER: `ffprobe`
+    must find an audio stream as long as the edit.
     """
     scene = _scene(width=540, height=960)
     wav = OUT / "encoder_audio_src.wav"
@@ -598,12 +535,12 @@ def test_audio_produces_track() -> None:
     print(f"  encode(scène sonore) → piste {probed['codec']} {probed['sample_rate']} Hz "
           f"{probed['channels']} canaux, duration_ts={probed['duration_ts']}, "
           f"start_pts={probed['start_pts']}")
-    assert probed["codec"] == "aac", f"la piste audio est en {probed['codec']}, pas en AAC"
+    assert probed["codec"] == "aac", f"the audio track is {probed['codec']}, not AAC"
     assert probed["duration_ts"] == round(scene.duration * 48000), (
-        f"duration_ts={probed['duration_ts']} : la piste audio n'a pas la longueur du montage"
+        f"duration_ts={probed['duration_ts']}: the audio track is not the edit's length"
     )
     assert probed["start_pts"] == 0, (
-        f"start_pts={probed['start_pts']} : l'audio ne démarre pas avec la vidéo"
+        f"start_pts={probed['start_pts']}: the audio does not start with the video"
     )
 
 

@@ -1,9 +1,8 @@
-"""Le sucre est PUR : chaque helper de `spell.build` rend EXACTEMENT l'objet monté à la main.
+"""Each `spell.build` helper returns EXACTLY the object assembled by hand (the sugar is pure).
 
-Un test d'égalité mal écrit passe toujours ; ceux-ci comparent avec un objet
-construit champ par champ, avec des valeurs NON PAR DÉFAUT partout où un défaut
-du helper pourrait dériver (couleur, contour, alignement, fit...), et la math des
-effets est recalculée ici depuis `contracts.curves`, pas depuis `build`.
+Equality tests are compared against objects built field by field, with NON-DEFAULT
+values wherever a helper default could drift (color, stroke, align, fit...). Effect
+math is recomputed here from `contracts.curves`, never from `build`.
 """
 
 import math
@@ -44,7 +43,7 @@ BOX = (432.0, 192.0)  # pixels
 
 
 def _by_hand(name: str, start: float, end: float, fps: float, intensity: float = 0.6) -> Animation:
-    """Les keyframes d'un effet, recalculées indépendamment de `build.effect`."""
+    """Effect keyframes, recomputed independently of `build.effect`."""
     tracks: dict[str, list[Keyframe]] = {}
     k = 0
     while k / fps < end:
@@ -73,7 +72,7 @@ def _bake(name: str, start: float, end: float, fps: float) -> Animation:
     return f(start, end, fps=fps)
 
 
-# ── 1 test de pureté par helper ─────────────────────────────────────────────
+# ── one purity test per helper ──────────────────────────────────────────────
 
 
 def test_pure_solid() -> None:
@@ -106,11 +105,11 @@ def test_pure_title() -> None:
         align="left", z=2, id="t",
     )
     assert h == main
-    # Les défauts : pas de contour ni de halo ni de fond, blanc, centré.
+    # Defaults: no stroke, no glow, no background; white, centered.
     bare = build.title("X", at=(0, 0, 10, 10), size=5, font="anton", end=1.0)
     assert bare.content.style == Style(fill=SolidFill("#FFFFFF"))
     assert bare.content.horizontal_align == "center" and bare.content.background is None
-    # Le halo prend la couleur du texte par défaut ; un `Background` monté passe tel quel.
+    # Glow takes the text color by default; a hand-built `Background` passes through as is.
     g = build.title("X", at=(0, 0, 10, 10), size=5, font="anton", end=1.0, color="#ABCDEF", glow=2.0)
     assert g.content.style.glows == [Glow(blur=2.0, fill=SolidFill("#ABCDEF"))]
     bg = Background(style=Style(fill=SolidFill("#111111")), mode="line", radius=0.5)
@@ -138,13 +137,13 @@ def test_pure_title_animation_fade_slide_typewriter() -> None:
     fade = [Keyframe(k / fps, 1.0 - (1.0 - min(1.0, (k / fps) / 0.4)) ** 3) for k in range(n)]
     f = build.title("AB", at=(0, 0, 50, 10), size=5, font="anton", end=end, animation="fade", fps=fps)
     assert f.animation == Animation(tracks={"opacity": fade})
-    # slide : fractions de boîte -> pixels, avec la largeur de la boîte (50 % de 600 px).
+    # slide: box fractions -> pixels, using the box width (50 % of 600 px).
     s = build.title("AB", at=(0, 0, 50, 10), size=5, font="anton", end=end, animation="slide",
                     fps=fps, scene_size=(600, 800))
     dx = [Keyframe(k / fps, -TITLE_ANIM["slideDistance"] * (1.0 - min(1.0, (k / fps) / 0.4)) ** 3 * 300.0)
           for k in range(n)]
     assert s.animation == Animation(tracks={"dx": dx})
-    # typewriter : un animateur de texte, aucune piste de calque.
+    # typewriter: a text animator, no layer track.
     t = build.title("HELLO", at=(0, 0, 50, 10), size=5, font="anton", end=end, animation="typewriter", fps=fps)
     reveal = [
         Keyframe(k / fps, math.floor((1.0 - (1.0 - min(1.0, (k / fps) / 0.4)) ** 2) * 5 + 0.5) / 5)
@@ -166,7 +165,7 @@ def test_pure_title_effect_compose() -> None:
     za = eff.tracks["scale_x"]
     expected = [Keyframe(a.time, a.value * b.value) for a, b in zip(ref, za, strict=True)]
     assert both.animation.tracks["scale_x"] == expected
-    # Seul `effect` : posé tel quel.
+    # `effect` alone: set as is.
     assert build.title("A", at=(0, 0, 50, 10), size=5, font="anton", end=end, effect=eff).animation == eff
 
 
@@ -199,7 +198,7 @@ def test_pure_image() -> None:
 @pytest.mark.parametrize("name", list(EFFECTS))
 def test_pure_effect(name: str) -> None:
     assert _bake(name, 0.0, 2.0, 30) == _by_hand(name, 0.0, 2.0, 30)
-    # Fenêtre qui ne commence pas sur la grille : l'horloge est `k/fps - start`.
+    # Window not on the frame grid: the clock is `k/fps - start`.
     assert _bake(name, 0.37, 1.9, 60) == _by_hand(name, 0.37, 1.9, 60)
 
 
@@ -210,19 +209,19 @@ def test_pure_stack() -> None:
     d = build.solid("#333333", end=1.0)
     out = build.stack(a, b, c, d)
     assert [x.z for x in out] == [0, 1, 9, 3]
-    # Même contenu, copies : les entrées ne bougent pas.
+    # Same content, copies: the inputs do not move.
     assert [x.content for x in out] == [a.content, b.content, c.content, d.content]
     assert (b.z, d.z) == (0, 0)
     assert isinstance(out, list)
 
 
 def test_scene_composes_by_hand() -> None:
-    """La composition reste `Scene(layers=[...])` : rien à ajouter à `Scene`."""
+    """Composition stays plain `Scene(layers=[...])`: nothing to add to `Scene`."""
     s = Scene(540, 960, 30, 1.0, layers=build.stack(build.solid("#000000", end=1.0)))
     assert isinstance(s.layers, list) and not hasattr(s, "add")
 
 
-# ── les erreurs : ce qui manque est dit, pas deviné ──────────────────────────
+# ── errors: what is missing is named, not guessed ───────────────────────────
 
 
 def test_errors() -> None:
@@ -236,31 +235,30 @@ def test_errors() -> None:
         build.shake(0.0, 1.0, fps=30, box=None)  # type: ignore[arg-type]
 
 
-# ── 4 : la cadence des effets ────────────────────────────────────────────────
+# ── effect cadence ──────────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("fps", [30, 60])
 @pytest.mark.parametrize("name", list(EFFECTS))
 def test_effects_one_keyframe_per_frame(name: str, fps: int) -> None:
-    """Le pas est de UNE frame, exactement : l'indice entier avance de 1 à chaque keyframe.
+    """Keyframe step is exactly ONE frame: the integer frame index advances by 1 per keyframe.
 
-    On mesure en indices de frame (`(time + start) * fps`, ramené à l'entier le
-    plus proche) : un pas de `1/fps` en flottant n'est pas représentable
-    exactement (3/30 - 2/30 != 1/30 en IEEE-754), l'indice, lui, l'est. La
-    mesure en secondes est faite par `test_effects_gap_seconds`.
+    Measured in frame indices (`(time + start) * fps`, rounded): a float `1/fps` step
+    is not exactly representable (3/30 - 2/30 != 1/30 in IEEE-754), the index is.
+    Seconds are measured by `test_effects_gap_seconds`.
     """
     start, end = 0.0, 2.0
     anim = _bake(name, start, end, fps)
     for track in anim.tracks.values():
         idx = [round((k.time + start) * fps) for k in track]
         assert idx == list(range(idx[0], idx[0] + len(idx)))
-        assert all(k.time == i / fps - start for k, i in zip(track, idx, strict=True))  # au bit près
+        assert all(k.time == i / fps - start for k, i in zip(track, idx, strict=True))  # bit-exact
         assert len(track) == round((end - start) * fps)
 
 
 @pytest.mark.parametrize("fps", [30, 60])
 def test_effects_gap_seconds(fps: int) -> None:
-    """L'écart brut au pas `1/fps` n'est que l'arrondi IEEE-754 de la soustraction."""
+    """The raw gap against the `1/fps` step is only IEEE-754 subtraction rounding."""
     worst = 0.0
     for name in EFFECTS:
         for track in _bake(name, 0.0, 2.0, fps).tracks.values():
@@ -268,7 +266,7 @@ def test_effects_gap_seconds(fps: int) -> None:
     assert worst < 1e-15
 
 
-# ── 3 : build n'atteint pas le moteur ────────────────────────────────────────
+# ── build does not reach the engine ─────────────────────────────────────────
 
 
 def test_build_ignores_the_engine() -> None:
@@ -280,30 +278,30 @@ def test_build_ignores_the_engine() -> None:
                 assert "spell.render" not in s and "spell.io" not in s and "skia" not in s, f"{f.name}: {s}"
 
 
-# ── le sucre rend vraiment des pixels ────────────────────────────────────────
+# ── the sugar really renders pixels ─────────────────────────────────────────
 
 
 def _ink(scene: Scene, t: float) -> int:
     img = spell.render_frame(scene, t)
     import skia
     a = img.toarray(colorType=skia.kRGBA_8888_ColorType)
-    # La frame est opaque : l'encre, c'est ce qui n'est pas le fond (noir ici).
+    # The frame is opaque: ink is whatever is not the background (black here).
     return int((a[..., :3].sum(axis=2) > 0).sum())
 
 
 @needs_fonts
 def test_typewriter_reveals_characters() -> None:
-    """Le helper rend de l'encre qui CROÎT : vide au début, pleine à la fin de l'entrée."""
+    """Rendered ink GROWS: empty at the start, full at the end of the entrance."""
     s = Scene(540, 960, 30, 2.0, layers=[build.title(
         "SPELL", at=(7, 38, 86, 20), size=9, font="anton", end=2.0, animation="typewriter", fps=30)])
-    # À t=0 rien n'est révélé ; l'animation d'entrée dure 400 ms.
+    # At t=0 nothing is revealed; the entrance animation lasts 400 ms.
     first_ink, mid_ink, last_ink = _ink(s, 0.0), _ink(s, 0.2), _ink(s, 1.0)
     assert first_ink == 0 < mid_ink < last_ink, (first_ink, mid_ink, last_ink)
 
 
 @needs_fonts
 def test_readme_example_is_by_hand() -> None:
-    """Le calque `title` du README, monté à la main, rend les MÊMES pixels que le helper."""
+    """The README `title` layer built by hand renders the SAME pixels as the helper."""
     h = build.title("SPELL", at=(7, 38, 86, 20), size=9, font="anton", end=2.0, color="#FFFFFF",
                     stroke=0.6, stroke_color="#FF2D55")
     m = Layer(id="title", kind="title", z=0, start=0.0, end=2.0, x=7, y=38, width=86, height=20,

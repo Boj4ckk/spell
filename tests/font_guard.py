@@ -1,9 +1,8 @@
-"""Le garde des contrôles qui rendent du texte.
+"""Skip guard for tests that render text.
 
-Ils ont besoin d'un dossier de polices, que `SPELL_FONTS_DIR` désigne. Sans lui,
-le contrôle se SAUTE avec un message qui dit quoi faire : ce n'est ni un échec
-(la machine n'est pas en faute) ni un faux vert (le saut est visible dans le
-compte de `pytest`).
+They need a fonts folder, named by `SPELL_FONTS_DIR`. Without it the test SKIPS with
+a message saying what to do: not a failure (the machine is not at fault), not a false
+green (the skip shows in the `pytest` count).
 """
 
 import os
