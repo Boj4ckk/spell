@@ -1,0 +1,38 @@
+{
+  "$comment": "SOURCE CANONIQUE des défauts de style titre/sous-titre (audit E01-E07, E09, E14, E15, E17). Consommée par le backend via config.title_contract et MIRROIRÉE par frontend-react/src/utils/titleContract.ts — le test de parité vitest (titleContract.parity.test.ts) lit CE fichier et échoue si le miroir diverge. Modifier une valeur ici sans mettre à jour le miroir casse la gate front ; modifier le miroir sans ce fichier casse la même gate. Unités : fontSize/strokeWidth/shinyWidth en % de la hauteur de sortie ; x/y/width/height en % du cadre 9:16 ; *Em en fraction de la taille de police.",
+  "title": {
+    "fontSize": 4,
+    "strokeWidth": 0.4,
+    "shinyWidth": 0,
+    "color": "#FFFFFF",
+    "strokeColor": "#000000",
+    "align": "center",
+    "fontId": "anton",
+    "box": { "width": 80, "height": 16 },
+    "position": { "x": 10, "y": 12 }
+  },
+  "subtitle": {
+    "fontSize": 3,
+    "position": { "x": 5, "y": 70 },
+    "box": { "width": 90, "height": 18 }
+  },
+  "text": {
+    "lineHeight": 1.5,
+    "letterSpacing": 0,
+    "wrapInsetPx": 4
+  },
+  "backgroundPill": {
+    "padXEm": 0.4,
+    "padYEm": 0.06,
+    "radiusEm": 0.2
+  },
+  "wordBox": {
+    "padXEm": 0.28,
+    "padYEm": 0.06,
+    "radiusEm": 0.2
+  },
+  "wordFlow": {
+    "columnGapEm": 0.4,
+    "rowGapEm": 0.7
+  }
+}

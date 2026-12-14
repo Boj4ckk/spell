@@ -1,0 +1,19 @@
+[project]
+# `spell` est un nom de marque-place : le propriétaire tranchera.
+name = "spell"
+version = "0.0.0"
+description = "Bibliothèque de montage vidéo (rastérisation Skia, texte HarfBuzz) extraite du compositeur de HiLite."
+requires-python = ">=3.11"
+# Ni pydantic ni Pillow : le cœur n'en veut pas.
+dependencies = [
+    "skia-python>=144.1",
+    "uharfbuzz>=0.57.0",
+    "numpy",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/spell"]
