@@ -10,6 +10,19 @@ frames with Skia and HarfBuzz, and encodes them to a file through ffmpeg.
 - **ffmpeg and ffprobe, as external binaries on your `PATH`.** They are not
   Python packages and `pip` will not install them. Encoding and media
   decoding both shell out to them.
+- **The EGL and OpenGL runtime libraries (`libEGL.so.1`, `libGL.so.1`).**
+  `skia-python` links against them, so `import skia` fails with
+  `ImportError: libEGL.so.1: cannot open shared object file` without them.
+  Desktops have them through the graphics drivers; minimal containers,
+  CI runners and headless servers usually do not. No GPU or display is
+  needed, only the libraries. On Debian/Ubuntu:
+
+  ```
+  apt-get install -y ffmpeg libegl1 libgl1
+  ```
+
+  Package names differ on other distributions (for example `mesa-libEGL` and
+  `mesa-libGL` on Fedora).
 
 ## Example
 
