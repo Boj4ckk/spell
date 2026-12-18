@@ -10,6 +10,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Union
 
@@ -98,16 +99,20 @@ def _audio_plan(scene: Scene) -> plan_audio.Plan:
     clips are all inaudible gives an EMPTY plan, treated as no audio (silent
     short-circuit included).
     """
-    return plan_audio.build_plan(
+    scene_samples = round(scene.duration * plan_audio.SAMPLE_RATE)
+    plan = plan_audio.build_plan(
         plan_audio.Clip(
             path=c.path,
             start_sample=c.start_sample,
-            end_sample=c.end_sample,
+            # A sound longer than the edit must not stretch the export.
+            end_sample=min(c.end_sample, scene_samples),
             source_start_sample=c.source_start_sample,
             gain=c.gain,
+            speed=c.speed,
         )
         for c in scene.audio
     )
+    return replace(plan, total_samples=scene_samples)
 
 
 def _encode_video(

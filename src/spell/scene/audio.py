@@ -20,3 +20,4 @@ class AudioClip:
     end_sample: int
     source_start_sample: int = 0
     gain: float = 1.0
+    speed: float = 1.0

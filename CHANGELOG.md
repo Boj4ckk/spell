@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- `AudioClip.speed`: the source is consumed `speed x` faster than timeline time.
+  Factors outside ffmpeg's 0.5..2.0 `atempo` range become a chain of legal ones.
+
+### Changed
+
+- The audio graph applies the gain and MIXES: one uniform chain per clip
+  (`aformat`, `atrim`, `asetpts`, `atempo`, `apad`, `adelay`, `volume`) then
+  `amix=normalize=0`, instead of concatenating contiguous clips. Sounds can now
+  be placed anywhere on the timeline and overlap; non-overlapping clips sum to
+  what the concatenation produced, byte for byte (three PCM digests pin it).
+  `aformat` comes FIRST because every window is counted in samples: conforming
+  afterwards would rescale a 44.1 kHz source's window.
+- Placement is sample-exact (`adelay=<n>S`), not rounded to the millisecond.
+- A clip whose file is missing is dropped; the render goes on.
+- `build_command` no longer raises on `gain != 1.0`.
+- Test suite of 148 checks. Without `SPELL_FONTS_DIR`, 95 pass and 53 are
+  skipped, none fails.
+
 ## [0.1.0] - 2026-12-14
 
 First versioned state. No git tag is attached yet.

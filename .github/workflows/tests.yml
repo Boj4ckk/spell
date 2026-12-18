@@ -39,12 +39,12 @@ jobs:
           echo '{"anton": {"filename": "Anton-Regular.ttf"}}' > "$RUNNER_TEMP/fonts/json/fonts.json"
       - name: Lint
         run: uvx ruff check src tests --select F,E,B,I
-      - name: Run the full suite (expects 136 passed, 0 skipped)
+      - name: Run the full suite (expects 148 passed, 0 skipped)
         env:
           SPELL_FONTS_DIR: ${{ runner.temp }}/fonts
         run: |
           uv run --python ${{ matrix.python-version }} pytest tests/ -q | tee out.txt
-          tail -n 1 out.txt | grep -E '^136 passed in '
+          tail -n 1 out.txt | grep -E '^148 passed in '
 
   sans-polices:
     # Fonts absent: proves the degradation path holds (text tests skip, nothing fails).
@@ -60,7 +60,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg libegl1 libgl1
-      - name: Run the suite without SPELL_FONTS_DIR (expects 83 passed, 53 skipped, 0 failed)
+      - name: Run the suite without SPELL_FONTS_DIR (expects 95 passed, 53 skipped, 0 failed)
         run: |
           uv run --python 3.12 pytest tests/ -q -rs | tee out.txt
-          tail -n 1 out.txt | grep -E '^83 passed, 53 skipped in '
+          tail -n 1 out.txt | grep -E '^95 passed, 53 skipped in '
