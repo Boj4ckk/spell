@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `AudioClip.speed`: the source is consumed `speed x` faster than timeline time.
   Factors outside ffmpeg's 0.5..2.0 `atempo` range become a chain of legal ones.
+- `encode(video_options=, mux_options=)`: extra ffmpeg output arguments (`Sequence[str]`, empty by
+  default, so the command is unchanged) for the video-encoding pass and for the pass that writes
+  the final container. A scene without audio has a single pass, which gets both.
 
 ### Changed
 
