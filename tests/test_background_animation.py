@@ -48,7 +48,9 @@ def _bleu_bbox(raster) -> skia.Rect:
     """The bounding box of the blue background's pixels."""
     import numpy as np
 
-    a = raster.image.toarray()
+    # `toarray()` hands back the NATIVE order, which is BGRA here: without the
+    # explicit colour type the probe reads the wrong channel and finds nothing.
+    a = raster.image.toarray(colorType=skia.kRGBA_8888_ColorType)
     # The fill is the only strongly blue thing in the frame.
     bleu = (a[:, :, 2] > 120) & (a[:, :, 0] < 90)
     ys, xs = np.nonzero(bleu)
@@ -72,9 +74,12 @@ def test_background_animation_leaves_the_text_alone():
     import numpy as np
 
     anim = Animation(tracks={"dx": [Keyframe(0.0, 0.0), Keyframe(1.0, 60.0)]})
-    a0 = rasterize(_layer(anim), 720, 1280, t=0.0).image.toarray()
-    a1 = rasterize(_layer(anim), 720, 1280, t=1.0).image.toarray()
-    blanc = lambda a: (a[:, :, 0] > 200) & (a[:, :, 1] > 200) & (a[:, :, 2] > 200)
+    def blanc(a):
+        return (a[:, :, 0] > 200) & (a[:, :, 1] > 200) & (a[:, :, 2] > 200)
+
+    rgba = skia.kRGBA_8888_ColorType
+    a0 = rasterize(_layer(anim), 720, 1280, t=0.0).image.toarray(colorType=rgba)
+    a1 = rasterize(_layer(anim), 720, 1280, t=1.0).image.toarray(colorType=rgba)
     ys0, xs0 = np.nonzero(blanc(a0))
     ys1, xs1 = np.nonzero(blanc(a1))
     assert xs0.size and xs1.size, "no text pixel found: the probe itself is wrong"
