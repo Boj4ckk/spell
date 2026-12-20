@@ -34,7 +34,7 @@ from spell.scene import (
     Transform,
     VideoContent,
 )
-from spell.scene.style import Fill
+from spell.scene.style import Background, Fill, Vertex
 from spell.text.model import Run, TextLayout
 from spell.text.place import block_ink
 from spell.text.place import layout as text_layout
@@ -99,20 +99,41 @@ def _paint(fill: Fill, box_w: int, box_h: int, **extra) -> skia.Paint:
     elif isinstance(fill, GradientFill):
         positions = [position for position, _ in fill.stops]
         colors = [_argb(color, fill.opacity) for _, color in fill.stops]
+        # CSS `repeating-*-gradient` tiles the span of its stops, while Skia tiles [0, 1]: the
+        # gradient axis is cut to that span and the stops renormalised on it.
+        first, last = (positions[0], positions[-1]) if fill.repeat else (0.0, 1.0)
+        if fill.repeat:
+            positions = [(p - first) / (last - first) for p in positions]
+        mode = skia.TileMode.kRepeat if fill.repeat else skia.TileMode.kClamp
         if fill.kind == "radial":
+            centre = (box_w / 2, box_h / 2)
+            radius = max(box_w, box_h) / 2
             paint.setShader(
-                skia.GradientShader.MakeRadial(
-                    center=(box_w / 2, box_h / 2),
-                    radius=max(box_w, box_h) / 2,
+                skia.GradientShader.MakeTwoPointConical(
+                    start=centre, startRadius=radius * first,
+                    end=centre, endRadius=radius * last,
+                    colors=colors, positions=positions, mode=mode,
+                )
+            )
+        elif fill.kind == "conic":
+            paint.setShader(
+                skia.GradientShader.MakeSweep(
+                    cx=box_w / 2,
+                    cy=box_h / 2,
                     colors=colors,
                     positions=positions,
+                    mode=mode,
+                    startAngle=fill.angle + first * 360,
+                    endAngle=fill.angle + last * 360,
                 )
             )
         else:
             p0, p1 = _angle_to_points(fill.angle, box_w, box_h)
+            q0 = (p0[0] + (p1[0] - p0[0]) * first, p0[1] + (p1[1] - p0[1]) * first)
+            q1 = (p0[0] + (p1[0] - p0[0]) * last, p0[1] + (p1[1] - p0[1]) * last)
             paint.setShader(
                 skia.GradientShader.MakeLinear(
-                    points=[p0, p1], colors=colors, positions=positions
+                    points=[q0, q1], colors=colors, positions=positions, mode=mode
                 )
             )
 
@@ -374,6 +395,19 @@ def _text_draw(
     return _draw_lines(canvas, layout, keep)
 
 
+def _draw_paths(canvas: skia.Canvas, paths: list[skia.Path]) -> Draw:
+    """Return a `Draw` for background paths, all offset TOGETHER like `_draw_rrects`."""
+
+    def draw(paint: skia.Paint, dx: float = 0.0, dy: float = 0.0) -> None:
+        canvas.save()
+        canvas.translate(dx, dy)
+        for path in paths:
+            canvas.drawPath(path, paint)
+        canvas.restore()
+
+    return draw
+
+
 def _draw_rrects(
     canvas: skia.Canvas, rects: list[skia.Rect], radius: float, oval: bool = False
 ) -> Draw:
@@ -618,8 +652,11 @@ def _required_pad(
     if content.background:
         # Background overflow is measured on the shapes ACTUALLY drawn: in `block`/`line` they follow the ink
         # and may leave the layer box, which a reference frozen on `box_rect` would clip.
-        for rect in _background_rects(content, layout, font_px, box_w, box_h):
-            bounds.join(_styled_bound(content.background.style, rect,box_w,box_h,scene_h))
+        # Measured on the FINAL geometry (polygon and transform included), which may leave the box.
+        for path in _background_paths(content, layout, font_px, box_w, box_h):
+            bounds.join(
+                _styled_bound(content.background.style, path.getBounds(), box_w, box_h, scene_h)
+            )
     if content.caret:
         # The caret sits at the end of the line, so outside the box once the text fills it: without this margin
         # it would be clipped just as it reaches the edge. The WHOLE band it sweeps is bounded (see
@@ -851,13 +888,46 @@ def _tail_ink(layout: TextLayout, text: str) -> skia.Rect:
     return ink
 
 
-def _background_rects(
+def shape_points(
+    shape: list[Vertex], rect: skia.Rect, font_px: float
+) -> list[tuple[float, float]]:
+    """Return the polygon's vertices in pixels, resolved against `rect`.
+
+    A percentage is a fraction of `rect` on its own axis, an em a multiple of the font size
+    on both: the sum is CSS `calc(<pct> + <em>)`.
+    """
+    return [
+        (
+            rect.left() + v.x_pct * rect.width() + v.x_em * font_px,
+            rect.top() + v.y_pct * rect.height() + v.y_em * font_px,
+        )
+        for v in shape
+    ]
+
+
+def _background_path(
+    background: Background, rect: skia.Rect, font_px: float
+) -> skia.Path:
+    """Return one background shape: rounded rect or polygon, then its own transform."""
+    if background.shape is None:
+        radius = background.radius * font_px
+        path = skia.Path.RRect(skia.RRect.MakeRectXY(rect, radius, radius))
+    else:
+        path = skia.Path.Polygon(shape_points(background.shape, rect, font_px), True)
+    if background.transform is not None:
+        path.transform(
+            _unit_matrix(background.transform, (rect.centerX(), rect.centerY()))
+        )
+    return path
+
+
+def _background_paths(
     content: TitleContent,
     layout: TextLayout,
     font_px: float,
     box_w: int,
     box_h: int,
-) -> list[skia.Rect]:
+) -> list[skia.Path]:
     """Return the shapes the background fills, by mode and text ink.
 
     `box` keeps the whole box and never looks at ink. `block`/`line` hug the ink; with
@@ -866,16 +936,15 @@ def _background_rects(
     """
     background = content.background
     if background.mode == "box":
-        return [skia.Rect.MakeWH(box_w, box_h)]
-    pad_x, pad_y = background.pad_x * font_px, background.pad_y * font_px
-    if background.mode == "word":
-        ink = _tail_ink(layout, content.text)
-        return [] if ink.isEmpty() else [_grow(ink, pad_x, pad_y)]
-    return [
-        _grow(ink, pad_x, pad_y)
-        for ink in _inks(layout, background.mode)
-        if not ink.isEmpty()
-    ]
+        rects = [skia.Rect.MakeWH(box_w, box_h)]
+    else:
+        pad_x, pad_y = background.pad_x * font_px, background.pad_y * font_px
+        if background.mode == "word":
+            inks = [_tail_ink(layout, content.text)]
+        else:
+            inks = _inks(layout, background.mode)
+        rects = [_grow(ink, pad_x, pad_y) for ink in inks if not ink.isEmpty()]
+    return [_background_path(background, rect, font_px) for rect in rects]
 
 
 def _in_span(span: Optional[tuple[int, int]], index: int) -> bool:
@@ -938,13 +1007,10 @@ def _rasterize_title(
     # The box first (it is behind the text), then the text; both go through the same effect pipeline,
     # only the drawn shape differs.
     if content.background:
-        radius = content.background.radius * font_px
         _paint_styled(
             content.background.style,
-            _draw_rrects(
-                canvas,
-                _background_rects(content, layout, font_px, box_w, box_h),
-                radius,
+            _draw_paths(
+                canvas, _background_paths(content, layout, font_px, box_w, box_h)
             ),
             box_w,
             box_h,

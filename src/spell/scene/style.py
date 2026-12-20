@@ -8,6 +8,8 @@ forward references for type checkers only).
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Optional, Union
 
+from .anim import Transform
+
 if TYPE_CHECKING:
     from .anim import Animation, Keyframe, RangeUnit
 
@@ -22,8 +24,12 @@ class SolidFill:
 class GradientFill:
     stops: list[tuple[float, str]]
     angle: float = 90.0
-    kind: Literal['linear','radial'] = 'linear'
+    # `conic` sweeps the stops around the box centre, starting at `angle` (same convention as
+    # `linear`: 0 points to +x, clockwise). `repeat` tiles the gradient over the span of its
+    # stops, like CSS `repeating-*-gradient`, instead of clamping the ends.
+    kind: Literal['linear','radial','conic'] = 'linear'
     opacity: float = 1.0
+    repeat: bool = False
 
 Fill = Union[SolidFill, GradientFill]
 
@@ -60,6 +66,20 @@ class Style:
 
 
 @dataclass
+class Vertex:
+    """One corner of a background polygon, as CSS `polygon()` writes it.
+
+    A percentage resolves against the shape's own box on ITS axis (`x_pct` against the
+    width, `y_pct` against the height); an em resolves against the font size on both axes.
+    The two add up, like `calc(100% - .3em)`.
+    """
+    x_pct: float = 0.0
+    x_em: float = 0.0
+    y_pct: float = 0.0
+    y_em: float = 0.0
+
+
+@dataclass
 class Background:
     """The box painted behind text.
 
@@ -70,12 +90,19 @@ class Background:
       'word'  one shape for the LAST word only plus padding (word-by-word subtitles).
 
     `radius`, `pad_x`, `pad_y` are in EM of the font size, so the background scales with the font.
+    A negative `pad_x` or `pad_y` SHRINKS the background under the ink instead of growing it.
+
+    `shape` replaces the rounded rectangle by a polygon resolved against each shape's own
+    rect (`radius` is then unused). `transform` is applied to every shape about its own
+    centre; only its geometric fields count (anchor and opacity are ignored).
     """
     style: Style
     radius: float = 0.2
     pad_x: float = 0.4
     pad_y: float = 0.06
     mode: Literal['box', 'block', 'line', 'word'] = 'box'
+    shape: Optional[list[Vertex]] = None
+    transform: Optional[Transform] = None
 
 
 @dataclass

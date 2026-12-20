@@ -19,6 +19,12 @@ from pathlib import Path
 
 import pytest
 
+
+def _plat(points) -> list[float]:
+    """Flatten [(x, y), ...] to [x, y, ...]: `pytest.approx` has no nested form."""
+    return [float(c) for point in points for c in point]
+
+
 FIXTURE = json.loads((Path(__file__).parent / "fixtures_shape_css.json").read_text("utf-8"))
 
 
@@ -32,9 +38,12 @@ def test_vertices_resolve_like_css(cas):
     rect = skia.Rect.MakeWH(FIXTURE["box_w"], FIXTURE["box_h"])
     shape = [Vertex(**v) for v in cas["sommets"]]
     got = shape_points(shape, rect, FIXTURE["font_px"])
-    assert [list(p) for p in got] == pytest.approx(
-        cas["pixels"], abs=FIXTURE["tolerance"]
-    ), f"{cas['nom']}: CSS resolves to {cas['pixels']}, the engine to {[list(p) for p in got]}"
+    # Flattened: `pytest.approx` refuses a nested structure, and comparing the
+    # pairs one by one would stop at the first bad vertex instead of showing
+    # the whole shape.
+    assert _plat(got) == pytest.approx(_plat(cas["pixels"]), abs=FIXTURE["tolerance"]), (
+        f"{cas['nom']}: CSS resolves to {cas['pixels']}, the engine to {[list(p) for p in got]}"
+    )
 
 
 def test_shape_follows_the_rect_it_is_given():
@@ -51,4 +60,4 @@ def test_shape_follows_the_rect_it_is_given():
     carre = [Vertex(x_pct=0.0, x_em=0.0, y_pct=0.0, y_em=0.0),
              Vertex(x_pct=1.0, x_em=0.0, y_pct=1.0, y_em=0.0)]
     decale = shape_points(carre, skia.Rect.MakeXYWH(100.0, 50.0, 200.0, 40.0), 10.0)
-    assert [list(p) for p in decale] == pytest.approx([[100.0, 50.0], [300.0, 90.0]])
+    assert _plat(decale) == pytest.approx([100.0, 50.0, 300.0, 90.0])
