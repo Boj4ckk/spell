@@ -1,0 +1,183 @@
+{
+ "_comment": "ORACLE GELÉ : la largeur que Chromium donne à un texte selon son `letter-spacing`, relevée le 2026-12-21 avec `text-rendering: geometricPrecision` et la police chargée puis prouvée appliquée contre un témoin serif. Mesuré : CSS ajoute l'espacement APRÈS CHAQUE caractère, le dernier compris, et les espaces comptent — n caractères donnent n fois l'espacement. L'espacement est en EM de la taille de police, comme `radius` et `pad_x` du fond, pour qu'il suive la taille du titre.",
+ "font_id": "anton",
+ "taille_px": 76.8,
+ "tolerance": 0.05,
+ "cas": [
+  {
+   "texte": "A",
+   "letter_spacing_em": 0,
+   "largeur": 37.28125
+  },
+  {
+   "texte": "A",
+   "letter_spacing_em": 0.02,
+   "largeur": 38.8125
+  },
+  {
+   "texte": "A",
+   "letter_spacing_em": 0.05,
+   "largeur": 41.125
+  },
+  {
+   "texte": "A",
+   "letter_spacing_em": -0.02,
+   "largeur": 35.75
+  },
+  {
+   "texte": "A",
+   "letter_spacing_em": 0.1,
+   "largeur": 44.96875
+  },
+  {
+   "texte": "AB",
+   "letter_spacing_em": 0,
+   "largeur": 74.03125
+  },
+  {
+   "texte": "AB",
+   "letter_spacing_em": 0.02,
+   "largeur": 77.109375
+  },
+  {
+   "texte": "AB",
+   "letter_spacing_em": 0.05,
+   "largeur": 81.703125
+  },
+  {
+   "texte": "AB",
+   "letter_spacing_em": -0.02,
+   "largeur": 70.953125
+  },
+  {
+   "texte": "AB",
+   "letter_spacing_em": 0.1,
+   "largeur": 89.390625
+  },
+  {
+   "texte": "ABCDE",
+   "letter_spacing_em": 0,
+   "largeur": 179.921875
+  },
+  {
+   "texte": "ABCDE",
+   "letter_spacing_em": 0.02,
+   "largeur": 187.609375
+  },
+  {
+   "texte": "ABCDE",
+   "letter_spacing_em": 0.05,
+   "largeur": 199.125
+  },
+  {
+   "texte": "ABCDE",
+   "letter_spacing_em": -0.02,
+   "largeur": 172.25
+  },
+  {
+   "texte": "ABCDE",
+   "letter_spacing_em": 0.1,
+   "largeur": 218.328125
+  },
+  {
+   "texte": "AB CD",
+   "letter_spacing_em": 0,
+   "largeur": 166.3125
+  },
+  {
+   "texte": "AB CD",
+   "letter_spacing_em": 0.02,
+   "largeur": 174
+  },
+  {
+   "texte": "AB CD",
+   "letter_spacing_em": 0.05,
+   "largeur": 185.515625
+  },
+  {
+   "texte": "AB CD",
+   "letter_spacing_em": -0.02,
+   "largeur": 158.640625
+  },
+  {
+   "texte": "AB CD",
+   "letter_spacing_em": 0.1,
+   "largeur": 204.71875
+  },
+  {
+   "texte": "ÉLÈVE FORÊT",
+   "letter_spacing_em": 0,
+   "largeur": 345.96875
+  },
+  {
+   "texte": "ÉLÈVE FORÊT",
+   "letter_spacing_em": 0.02,
+   "largeur": 362.859375
+  },
+  {
+   "texte": "ÉLÈVE FORÊT",
+   "letter_spacing_em": 0.05,
+   "largeur": 388.203125
+  },
+  {
+   "texte": "ÉLÈVE FORÊT",
+   "letter_spacing_em": -0.02,
+   "largeur": 329.078125
+  },
+  {
+   "texte": "ÉLÈVE FORÊT",
+   "letter_spacing_em": 0.1,
+   "largeur": 430.453125
+  },
+  {
+   "texte": "VICTOIRE ROYALE",
+   "letter_spacing_em": 0,
+   "largeur": 467.015625
+  },
+  {
+   "texte": "VICTOIRE ROYALE",
+   "letter_spacing_em": 0.02,
+   "largeur": 490.046875
+  },
+  {
+   "texte": "VICTOIRE ROYALE",
+   "letter_spacing_em": 0.05,
+   "largeur": 524.609375
+  },
+  {
+   "texte": "VICTOIRE ROYALE",
+   "letter_spacing_em": -0.02,
+   "largeur": 443.96875
+  },
+  {
+   "texte": "VICTOIRE ROYALE",
+   "letter_spacing_em": 0.1,
+   "largeur": 582.21875
+  },
+  {
+   "texte": "il clutch le 1v4",
+   "letter_spacing_em": 0,
+   "largeur": 442.078125
+  },
+  {
+   "texte": "il clutch le 1v4",
+   "letter_spacing_em": 0.02,
+   "largeur": 466.65625
+  },
+  {
+   "texte": "il clutch le 1v4",
+   "letter_spacing_em": 0.05,
+   "largeur": 503.515625
+  },
+  {
+   "texte": "il clutch le 1v4",
+   "letter_spacing_em": -0.02,
+   "largeur": 417.5
+  },
+  {
+   "texte": "il clutch le 1v4",
+   "letter_spacing_em": 0.1,
+   "largeur": 564.953125
+  }
+ ]
+}
