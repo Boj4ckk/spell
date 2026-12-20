@@ -7,6 +7,7 @@ Placing the layer on the frame (`layer.x` / `layer.y`) is NOT here: that is the
 compositor's job. This module returns an image the size of the layer's box.
 """
 
+import itertools
 import math
 import re
 from typing import Callable, Optional
@@ -251,6 +252,24 @@ def _skew(degrees_x: float, degrees_y: float) -> skia.Matrix:
     return matrix
 
 
+def tilt_matrix(transform) -> skia.Matrix:
+    """Return CSS `perspective(d) rotateX(a) rotateY(b)` as one projective matrix.
+
+    A flat layer sits at z = 0, so only the first two columns of the 4x4 product matter:
+    `(x, y, 1) -> (x cos b, x sin a sin b + y cos a, 1 + (x sin b cos a - y sin a) / d)`.
+    `perspective` 0 drops the last row's terms: an orthographic tilt, a pure foreshortening.
+    """
+    a, b = math.radians(transform.rotate_x), math.radians(transform.rotate_y)
+    inverse = 1.0 / transform.perspective if transform.perspective else 0.0
+    matrix = skia.Matrix()
+    matrix.setAll(
+        math.cos(b), 0.0, 0.0,
+        math.sin(a) * math.sin(b), math.cos(a), 0.0,
+        math.sin(b) * math.cos(a) * inverse, -math.sin(a) * inverse, 1.0,
+    )
+    return matrix
+
+
 def _compose(outer: skia.Matrix, inner: skia.Matrix) -> skia.Matrix:
     """Return `outer o inner`: `inner` applies first, then `outer`."""
     matrix = skia.Matrix()
@@ -259,7 +278,7 @@ def _compose(outer: skia.Matrix, inner: skia.Matrix) -> skia.Matrix:
 
 
 def _unit_matrix(transform, pivot: tuple[float, float]) -> skia.Matrix:
-    """Return a unit's matrix around ITS ink: `translate(p) rotate skew scale translate(-p)`.
+    """Return a unit's matrix around ITS ink: `translate(p) tilt rotate skew scale translate(-p)`.
 
     Same operation order as a layer's transform (`compositor._push_transform`):
     `dx`/`dy` last, so in output pixels and unscaled. Only the anchor differs: the
@@ -268,7 +287,7 @@ def _unit_matrix(transform, pivot: tuple[float, float]) -> skia.Matrix:
     px, py = pivot
     matrix = _translate(transform.dx, transform.dy)
     for operation in (
-        _translate(px, py), _rotate(transform.rotation),
+        _translate(px, py), tilt_matrix(transform), _rotate(transform.rotation),
         _skew(transform.skew_x, transform.skew_y),
         _scale(transform.scale_x, transform.scale_y), _translate(-px, -py),
     ):
@@ -711,11 +730,57 @@ def _rotated_half(hw: float, hh: float, low: float, high: float) -> tuple[float,
     return max(widths), max(heights)
 
 
+# Closest a projected corner may get to the camera plane, as a `W` floor. Past it the CSS
+# projection throws the point to infinity (and clips it behind the camera): the margin
+# stays finite instead of asking for a surface of unbounded size.
+_MIN_PROJECTION_W = 0.25
+
+# Fractions of the animated value at which a unit's tilt is sampled: a selector weight
+# scales angle AND perspective together, and that ratio is not monotone.
+_TILT_WEIGHTS = (1.0, 0.5, 0.1)
+
+
+def _tilt_growth(animators: list[TextAnimator], hw: float, hh: float) -> tuple[float, float]:
+    """Return how far a `2hw x 2hh` box, centred on its pivot, grows under the animators' 3D tilt.
+
+    A projection ENLARGES what is near the viewer (`W < 1`), so a unit tilted under a
+    short perspective leaves the surface and is clipped without a message. Corners are
+    projected with the real matrix (`tilt_matrix`) at the extremes of each track; the
+    result is the worst excess over `hw`/`hh`, on any side. Without a `perspective`
+    track the tilt only foreshortens and nothing grows.
+    """
+    distances = [
+        abs(key.value)
+        for animator in animators
+        for key in animator.tracks.get("perspective", [])
+        if key.value
+    ]
+    if not distances:
+        return 0.0, 0.0
+    growth_x = growth_y = 0.0
+    corners = ((-hw, -hh), (hw, -hh), (-hw, hh), (hw, hh))
+    for weight, angle_x, angle_y, distance in itertools.product(
+        _TILT_WEIGHTS,
+        _span(animators, "rotate_x"),
+        _span(animators, "rotate_y"),
+        (min(distances), max(distances)),
+    ):
+        matrix = tilt_matrix(
+            Transform(rotate_x=angle_x * weight, rotate_y=angle_y * weight, perspective=distance * weight)
+        )
+        for cx, cy in corners:
+            w = max(matrix.get(6) * cx + matrix.get(7) * cy + 1.0, _MIN_PROJECTION_W)
+            growth_x = max(growth_x, abs(matrix.get(0) * cx + matrix.get(1) * cy) / w - hw)
+            growth_y = max(growth_y, abs(matrix.get(3) * cx + matrix.get(4) * cy) / w - hh)
+    return growth_x, growth_y
+
+
 def _anim_bound(ink: skia.Rect, animators: list[TextAnimator]) -> skia.Rect:
     """Return the ink widened by the animators' excursion, bounded once for all.
 
     `dx`/`dy` move the ink; scale and rotation DILATE it about its centre. Contains the
-    ink at ALL values over the duration, curve overshoot included.
+    ink at ALL values over the duration, curve overshoot included. A 3D tilt under a
+    perspective dilates it too (`_tilt_growth`).
     """
     cx, cy = ink.centerX(), ink.centerY()
     half_width, half_height = _rotated_half(
@@ -723,6 +788,10 @@ def _anim_bound(ink: skia.Rect, animators: list[TextAnimator]) -> skia.Rect:
         ink.height() / 2 * _scale_extreme(animators, "scale_y"),
         *_span(animators, "rotation"),
     )
+    # The tilt is applied AFTER rotation and scale (outermost around the pivot), so it
+    # projects the box they already widened.
+    grow_x, grow_y = _tilt_growth(animators, half_width, half_height)
+    half_width, half_height = half_width + grow_x, half_height + grow_y
     dx_low, dx_high = _span(animators, "dx")
     dy_low, dy_high = _span(animators, "dy")
     return skia.Rect.MakeLTRB(

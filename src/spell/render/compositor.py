@@ -7,6 +7,7 @@ from spell.io.decoder import close_all
 from spell.render.animation import transform_at
 from spell.render.cache import rasterize_cached
 from spell.render.color_key import color_filter
+from spell.render.rasterizer import tilt_matrix
 from spell.render.resolver import active_layers
 from spell.scene import GroupContent, Layer, Raster, Scene, Transform
 
@@ -102,7 +103,7 @@ def _push_transform(
 ) -> None:
     """Push the layer matrix; read it BACKWARDS (the last call applies first).
 
-    Anchor to origin, rotate, skew, scale, anchor back, then shift by `dx`/`dy` (output
+    Anchor to origin, tilt in 3D, rotate, skew, scale, anchor back, then shift by `dx`/`dy` (output
     pixels, unscaled). `pos_*`, `box_*` are output pixels. The pivot is taken on the
     layer BOX, not the rasterized image, which is larger by the shadow/glow overflow:
     it would shift by the blur size and MOVE when the shadow is edited.
@@ -111,6 +112,7 @@ def _push_transform(
     pivot_y = pos_y + transform.anchor_y * box_h
     canvas.translate(transform.dx, transform.dy)
     canvas.translate(pivot_x, pivot_y)
+    canvas.concat(tilt_matrix(transform))
     canvas.rotate(transform.rotation)
     # One Skia shear matrix [[1, tan skew_x], [tan skew_y, 1]], not two composed CSS
     # skews: the two differ only when both angles are non-zero.
