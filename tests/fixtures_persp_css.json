@@ -1,0 +1,248 @@
+{
+ "_comment": "FROZEN ORACLE: the homography CSS composes for the plane z=0, read from Chromium (getComputedStyle(el).transform, transform-origin: 0 0) on 2026-12-20. `h` is row-major: (x, y, 1) -> (X, Y, W), on screen (X/W, Y/W) - the same layout as skia.Matrix.get(0..8). It pins each angle's sign, that `perspective` is a DISTANCE in pixels (0 = none, i.e. orthographic, where rotateX(40deg) is exactly scaleY(cos 40deg)), and the ORDER: translate, perspective-rotateX-rotateY, rotate, skew, scale, about the anchor. The two TÉMOIN cases carry no 3D and must pass BEFORE the change: if they fail, the harness is wrong, not the engine.",
+ "tolerance": 1e-05,
+ "cas": [
+  {
+   "css": "TÉMOIN rotate(20deg)",
+   "transform": {
+    "rotation": 20
+   },
+   "h": [
+    0.939693,
+    -0.34202,
+    0,
+    0.34202,
+    0.939693,
+    0,
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "css": "TÉMOIN translate(30px,-12px) rotate(20deg) skewX(8deg) scale(1.2,0.8)",
+   "transform": {
+    "dx": 30,
+    "dy": -12,
+    "rotation": 20,
+    "skew_x": 8,
+    "scale_x": 1.2,
+    "scale_y": 0.8
+   },
+   "h": [
+    1.12763,
+    -0.167964,
+    30,
+    0.410424,
+    0.790208,
+    -12,
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "css": "perspective(1536px) rotateX(-85deg)",
+   "transform": {
+    "perspective": 1536,
+    "rotate_x": -85
+   },
+   "h": [
+    1,
+    0,
+    0,
+    0,
+    0.0871557,
+    0,
+    0,
+    0.000648564,
+    1
+   ]
+  },
+  {
+   "css": "perspective(1536px) rotateX(-42.5deg)",
+   "transform": {
+    "perspective": 1536,
+    "rotate_x": -42.5
+   },
+   "h": [
+    1,
+    0,
+    0,
+    0,
+    0.737277,
+    0,
+    0,
+    0.000439837,
+    1
+   ]
+  },
+  {
+   "css": "perspective(1075.2px) rotateX(-70deg)",
+   "transform": {
+    "perspective": 1075.2,
+    "rotate_x": -70
+   },
+   "h": [
+    1,
+    0,
+    0,
+    0,
+    0.34202,
+    0,
+    0,
+    0.00087397,
+    1
+   ]
+  },
+  {
+   "css": "perspective(1075.2px) rotateX(6deg)",
+   "transform": {
+    "perspective": 1075.2,
+    "rotate_x": 6
+   },
+   "h": [
+    1,
+    0,
+    0,
+    0,
+    0.994522,
+    0,
+    0,
+    -9.72177e-05,
+    1
+   ]
+  },
+  {
+   "css": "perspective(1843.2px) rotateY(9deg)",
+   "transform": {
+    "perspective": 1843.2,
+    "rotate_y": 9
+   },
+   "h": [
+    0.987688,
+    0,
+    0,
+    0,
+    1,
+    0,
+    8.48711e-05,
+    0,
+    1
+   ]
+  },
+  {
+   "css": "perspective(1843.2px) rotateY(-9deg)",
+   "transform": {
+    "perspective": 1843.2,
+    "rotate_y": -9
+   },
+   "h": [
+    0.987688,
+    0,
+    0,
+    0,
+    1,
+    0,
+    -8.48711e-05,
+    0,
+    1
+   ]
+  },
+  {
+   "css": "rotateX(40deg)",
+   "transform": {
+    "rotate_x": 40
+   },
+   "h": [
+    1,
+    0,
+    0,
+    0,
+    0.766044,
+    0,
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "css": "rotateY(30deg)",
+   "transform": {
+    "rotate_y": 30
+   },
+   "h": [
+    0.866025,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1
+   ]
+  },
+  {
+   "css": "perspective(1000px) rotateX(20deg) rotateY(15deg)",
+   "transform": {
+    "perspective": 1000,
+    "rotate_x": 20,
+    "rotate_y": 15
+   },
+   "h": [
+    0.965926,
+    0,
+    0,
+    0.0885213,
+    0.939693,
+    0,
+    0.00024321,
+    -0.00034202,
+    1
+   ]
+  },
+  {
+   "css": "perspective(1000px) rotateX(20deg) rotate(12deg) scale(1.1,0.9)",
+   "transform": {
+    "perspective": 1000,
+    "rotate_x": 20,
+    "rotation": 12,
+    "scale_x": 1.1,
+    "scale_y": 0.9
+   },
+   "h": [
+    1.07596,
+    -0.187121,
+    0,
+    0.21491,
+    0.827242,
+    0,
+    -7.8221e-05,
+    -0.000301092,
+    1
+   ]
+  },
+  {
+   "css": "translate(30px,-12px) perspective(1000px) rotateX(20deg) skewX(8deg)",
+   "transform": {
+    "dx": 30,
+    "dy": -12,
+    "perspective": 1000,
+    "rotate_x": 20,
+    "skew_x": 8
+   },
+   "h": [
+    1,
+    0.13028,
+    30,
+    0,
+    0.943797,
+    -12,
+    0,
+    -0.00034202,
+    1
+   ]
+  }
+ ]
+}
