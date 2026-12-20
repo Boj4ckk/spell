@@ -67,3 +67,34 @@ def test_spacing_counts_the_last_character_too():
     assert avec - sans == pytest.approx(2 * unite, abs=FIXTURE["tolerance"]), (
         "two characters must gain TWO units of spacing, not one"
     )
+
+
+@needs_fonts
+def test_two_spacings_do_not_share_a_cache_entry():
+    """Two titles that differ only by their spacing are two different images.
+
+    `cache.py` states that the key is a CONTRACT and must be EXHAUSTIVE: if two
+    distinct states can yield the same key, the wrong image is shown and nothing
+    raises. The key freezes the whole `TitleContent`, so the field is covered the
+    moment it exists - this test is what makes that silent guarantee audible.
+    """
+    from spell.render.cache import _token
+    from spell.scene import Layer, SolidFill, Style, TitleContent
+
+    set_fonts_dir(os.environ["SPELL_FONTS_DIR"])
+
+    def couche(espacement: float) -> Layer:
+        return Layer(
+            id="t", kind="title", z=0, start=0.0, end=2.0,
+            x=10.0, y=40.0, width=80.0, height=14.0,
+            content=TitleContent(
+                text="VICTOIRE", font_id=FIXTURE["font_id"], font_size=5.0,
+                style=Style(fill=SolidFill(color="#ffffff")),
+                letter_spacing=espacement,
+            ),
+        )
+
+    serre = _token(couche(0.0), 720.0, 1280.0, 0.0, 1.0)
+    large = _token(couche(0.1), 720.0, 1280.0, 0.0, 1.0)
+    assert serre is not None, "a static title must stay cacheable"
+    assert serre != large, "the same key for two different images"
