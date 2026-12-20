@@ -1,0 +1,161 @@
+{
+ "_comment": "FROZEN ORACLE: how a background polygon's vertices resolve to pixels. Measured in Chromium on 2026-12-20 with a 856x115 box at font-size 76.8: a percentage resolves against the box dimension OF ITS OWN AXIS (50% in x gave 428 px, 50% in y gave 57.5 px) while an em resolves against the FONT SIZE on both axes (1em gave 76.8 px either way), and `calc(100% - .3em)` is simply their sum (832.96 px). Every catalogue shape is a POLYGON - 15 distinct ones, 4 to 26 vertices, no curve - so a vertex is four numbers and needs no path parser and no 9-slice.",
+ "box_w": 856.0,
+ "box_h": 115.0,
+ "font_px": 76.8,
+ "tolerance": 1e-06,
+ "cas": [
+  {
+   "nom": "moitié en largeur",
+   "sommets": [
+    {
+     "x_pct": 0.5,
+     "x_em": 0,
+     "y_pct": 0,
+     "y_em": 0
+    }
+   ],
+   "pixels": [
+    [
+     428.0,
+     0.0
+    ]
+   ]
+  },
+  {
+   "nom": "moitié en hauteur",
+   "sommets": [
+    {
+     "x_pct": 0,
+     "x_em": 0,
+     "y_pct": 0.5,
+     "y_em": 0
+    }
+   ],
+   "pixels": [
+    [
+     0.0,
+     57.5
+    ]
+   ]
+  },
+  {
+   "nom": "un em, les deux axes",
+   "sommets": [
+    {
+     "x_pct": 0,
+     "x_em": 1,
+     "y_pct": 0,
+     "y_em": 1
+    }
+   ],
+   "pixels": [
+    [
+     76.8,
+     76.8
+    ]
+   ]
+  },
+  {
+   "nom": "calc(100% - .3em) en x",
+   "sommets": [
+    {
+     "x_pct": 1.0,
+     "x_em": -0.3,
+     "y_pct": 0,
+     "y_em": 0
+    }
+   ],
+   "pixels": [
+    [
+     832.96,
+     0.0
+    ]
+   ]
+  },
+  {
+   "nom": "pourcentage négatif",
+   "sommets": [
+    {
+     "x_pct": -0.18,
+     "x_em": 0,
+     "y_pct": 1.0,
+     "y_em": 0
+    }
+   ],
+   "pixels": [
+    [
+     -154.08,
+     115.0
+    ]
+   ]
+  },
+  {
+   "nom": "chanfrein complet",
+   "sommets": [
+    {
+     "x_pct": 0,
+     "x_em": 0.35,
+     "y_pct": 0,
+     "y_em": 0
+    },
+    {
+     "x_pct": 1.0,
+     "x_em": 0,
+     "y_pct": 0,
+     "y_em": 0
+    },
+    {
+     "x_pct": 1.0,
+     "x_em": 0,
+     "y_pct": 1.0,
+     "y_em": -0.35
+    },
+    {
+     "x_pct": 1.0,
+     "x_em": -0.35,
+     "y_pct": 1.0,
+     "y_em": 0
+    },
+    {
+     "x_pct": 0,
+     "x_em": 0,
+     "y_pct": 1.0,
+     "y_em": 0
+    },
+    {
+     "x_pct": 0,
+     "x_em": 0,
+     "y_pct": 0,
+     "y_em": 0.35
+    }
+   ],
+   "pixels": [
+    [
+     26.88,
+     0.0
+    ],
+    [
+     856.0,
+     0.0
+    ],
+    [
+     856.0,
+     88.12
+    ],
+    [
+     829.12,
+     115.0
+    ],
+    [
+     0.0,
+     115.0
+    ],
+    [
+     0.0,
+     26.88
+    ]
+   ]
+  }
+ ]
+}
