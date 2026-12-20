@@ -13,7 +13,9 @@ import re
 from spell.text.model import Run, WordBreak
 
 SEP = re.compile(r'([^\S\xa0]+)')
-SPLITABLE_SEP = re.compile(r'(?<=[-/])')
+# Only after a hyphen: Chromium cuts there (UAX #14 class BA opens a break opportunity) but NOT after a slash (class SY
+# opens none), so `a/b/c` is one unbreakable word that `break-word` then cuts anywhere.
+SPLITABLE_SEP = re.compile(r'(?<=-)')
 
 Span = tuple[int, int]
 
@@ -71,7 +73,7 @@ def _units(text: str) -> list[Span]:
     """Return the unbreakable units of the text, as character indices.
 
     Latin segmentation: cut at breakable whitespace (never a NBSP) and after a hyphen
-    or slash. Scripts without separators (CJK) or needing contextual shaping (Arabic)
+    (not a slash, see `SPLITABLE_SEP`). Scripts without separators (CJK) or needing contextual shaping (Arabic)
     would require a real layout engine; that is why the break mode is a `Literal`,
     not a bool. Newlines come out as units of their own: the HARD break is handled by
     the caller, which closes the line regardless.
@@ -159,6 +161,52 @@ def _wrap_greedy(
     return lines
 
 
+def _wrap_scored(runs: list[Run], max_width: float, n: int) -> list[Span] | None:
+    """Split the text into exactly `n` lines whose widths are closest to the mean, or None if impossible.
+
+    Chrome's `text-wrap: balance` is not "greedy at a narrower width": it scores the candidate breaks and keeps the
+    cheapest, so it moves words DOWN from a full line to a short one even when the greedy fill at the bisected width
+    would have kept them (`Tout en MAJUSCULES / pour voir si la casse / change la coupe du texte`: the greedy-at-
+    minimal-width answer puts `pour` on the first line and leaves the last one short). The cost of a line is its squared
+    distance to the mean width (total / n), the last line included; no line may exceed `max_width`.
+    Returns None when a single unit already overflows (a word to break) or when a hard newline is present: those stay
+    with the greedy fill, where `break-word` and paragraph ends are handled.
+    """
+    text = _text(runs)
+    if "\n" in text:
+        return None
+    units = [u for u in _units(text) if not text[u[0]:u[1]].isspace()]
+    m = len(units)
+    if m < n or any(_width(runs, u) > max_width for u in units):
+        return None
+    mean = _width(runs, (units[0][0], units[-1][1])) / n
+    inf = math.inf
+    # best[k][j]: cheapest cost of laying out the first j units on k lines; cut[k][j]: where the k-th line starts.
+    best = [[inf] * (m + 1) for _ in range(n + 1)]
+    cut = [[0] * (m + 1) for _ in range(n + 1)]
+    best[0][0] = 0.0
+    for k in range(1, n + 1):
+        for j in range(k, m + 1):
+            for i in range(k - 1, j):
+                if best[k - 1][i] == inf:
+                    continue
+                width = _width(runs, (units[i][0], units[j - 1][1]))
+                if width > max_width:
+                    continue
+                cost = best[k - 1][i] + (width - mean) ** 2
+                if cost < best[k][j]:
+                    best[k][j], cut[k][j] = cost, i
+    if best[n][m] == inf:
+        return None
+    lines: list[Span] = []
+    j = m
+    for k in range(n, 0, -1):
+        i = cut[k][j]
+        lines.append((units[i][0], units[j - 1][1]))
+        j = i
+    return lines[::-1]
+
+
 def _wrap_balanced(
     runs: list[Run],
     max_width: float,
@@ -166,25 +214,16 @@ def _wrap_balanced(
 ) -> list[Span]:
     """Return lines spread as evenly as possible, like CSS `text-wrap: balance`.
 
-    Chrome does not compute breaks: it bisects the SMALLEST width forcing no extra
-    line, then wraps greedily at it, redistributing words and removing the orphan.
-    Beyond six lines it gives up (cost) and returns plain greedy; reproduced, or the
-    preview and render would diverge.
+    The line count is that of the greedy fill (balance never adds a line). Beyond six lines Chrome gives up (cost) and
+    returns plain greedy; reproduced, or the preview and render would diverge. Within that, `_wrap_scored` picks the
+    breaks; when it cannot (hard newline, a word wider than the box) the greedy fill is kept.
     """
     lines = _wrap_greedy(runs, max_width, word_break)
     n = len(lines)
-    lo, hi = 0, max_width
-    # An infinite width (`box_mode='point'`) needs no bisection: there is one line per paragraph anyway.
+    # An infinite width (`box_mode='point'`) needs no balancing: there is one line per paragraph anyway.
     if n <= 1 or n > 6 or math.isinf(max_width):
         return lines
-    while hi - lo > 1:
-        mid = (lo + hi) / 2
-        # `hi` is always a width that FITS in n lines, `lo` never: the invariant that makes returning `hi` right.
-        if len(_wrap_greedy(runs, mid, word_break)) <= n:
-            hi = mid
-        else:
-            lo = mid
-    return _wrap_greedy(runs, hi, word_break)
+    return _wrap_scored(runs, max_width, n) or lines
 
 
 def _slice_run(run: Run, a: int, b: int) -> Run:

@@ -1,0 +1,4005 @@
+{
+ "_comment": "FROZEN ORACLE: where Chromium breaks these strings, with TitleOverlay.tsx's exact declarations (white-space:pre-wrap, word-break:break-word, text-wrap:balance) plus text-rendering:geometricPrecision, which asks for UNHINTED advances - the same ones HarfBuzz gives us. Without it the browser drifts ~1 %, enough to push a word onto the next line. Every font is loaded explicitly and proven to apply against a serif witness BEFORE anything is measured: an earlier version of this oracle measured a fallback font and expected breaks no engine could produce. Recorded 2026-12-20, Chromium via Playwright.",
+ "taille_px": 76.8,
+ "largeur_px": 856.0,
+ "word_break": "break_word",
+ "cas": [
+  {
+   "police": "snowball",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau",
+    "record absolu"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et",
+    "le chat devient fou"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses",
+    "avoir gagne mais",
+    "finalement non"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnell",
+    "ement"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long",
+    "comme",
+    "anticonstitutionnell",
+    "ement casse la",
+    "ligne"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève,",
+    "forêt, cœur, naïf,",
+    "où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT",
+    "CŒUR NAÏF OÙ",
+    "ÇA DÉJÀ ÊTRE",
+    "EN CAPITALES",
+    "ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en",
+    "MAJUSCULES",
+    "pour voir si la",
+    "casse change la",
+    "coupe du texte"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation :",
+    "virgules, points;",
+    "deux-points: et",
+    "(parenthèses) !"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres",
+    "1234567890",
+    "melanges a du texte",
+    "42 fois de suite"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et",
+    "mot-compose-",
+    "tres-long-qui-doit-",
+    "casser-quelque-part"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i",
+    "j k l m n o p q r",
+    "s t u v w x y z"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc",
+    "dddd eeee ffff gggg",
+    "hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www",
+    "Www Www Www",
+    "Www Www Www",
+    "Www Www Www"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii",
+    "iii iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de",
+    "toute la saison et",
+    "probablement de",
+    "ma carriere entiere"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du",
+    "stream sans aucune",
+    "hesitation possible"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des",
+    "diamants juste",
+    "avant la nuit,",
+    "quelle chance"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee,",
+    "extraction en cours,",
+    "tenez bon les gars"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale",
+    "en solo apres",
+    "trois heures de",
+    "tentatives ratees"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20",
+    "secondes c est",
+    "un nouveau",
+    "record personnel"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin",
+    "du round tu",
+    "vas halluciner",
+    "je te promets"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait",
+    "ca devant tout le",
+    "monde en direct"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin",
+    "epique apres",
+    "quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo",
+    "maintenant sur la",
+    "chaine, allez voir"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard",
+    "detecte dans la",
+    "partie, preparez",
+    "vous au pire"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h",
+    "restera dans les",
+    "annales du jeu"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de",
+    "longueur tout",
+    "a fait moyenne",
+    "pour un titre"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilistice",
+    "xpialidocious et",
+    "autres joyeusetes",
+    "lexicales"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES",
+    "ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ",
+    "ŒŒŒ"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double",
+    "espace entre",
+    "chaque mot ici"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-dans-",
+    "ce-titre-qui-ne-finit-",
+    "jamais-vraiment"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/c",
+    "e/titre/qui/ne/finit/ja",
+    "mais"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8 9",
+    "10 11 12 13 14 15",
+    "16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W W",
+    "W W W W W W",
+    "W W W W W W W"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l",
+    "l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetinter",
+    "minablementlongici",
+    "fin"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!!",
+    "partout???",
+    "vraiment...",
+    "partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets]",
+    "{accolades}",
+    "«guillemets»",
+    "‹simples›"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par",
+    "un retour"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec",
+    "espace final"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe",
+    "AlTeRnÉe PoUr",
+    "VoIr Ce Que",
+    "Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "snowball",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau",
+    "record absolu"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et",
+    "le chat devient fou"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses",
+    "avoir gagne mais",
+    "finalement non"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnell",
+    "ement"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long",
+    "comme",
+    "anticonstitutionnell",
+    "ement casse la ligne"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève,",
+    "forêt, cœur, naïf,",
+    "où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT CŒUR",
+    "NAÏF OÙ ÇA DÉJÀ",
+    "ÊTRE EN CAPITALES",
+    "ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en",
+    "MAJUSCULES",
+    "pour voir si la",
+    "casse change la",
+    "coupe du texte"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation :",
+    "virgules, points;",
+    "deux-points: et",
+    "(parenthèses) !"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres",
+    "1234567890",
+    "melanges a du texte",
+    "42 fois de suite"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et",
+    "mot-compose-",
+    "tres-long-qui-doit-",
+    "casser-quelque-part"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i",
+    "j k l m n o p q",
+    "r s t u v w x y z"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc",
+    "dddd eeee ffff gggg",
+    "hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www",
+    "Www Www Www",
+    "Www Www Www",
+    "Www Www Www"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii iii",
+    "iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de",
+    "toute la saison et",
+    "probablement de",
+    "ma carriere entiere"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du",
+    "stream sans aucune",
+    "hesitation possible"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des",
+    "diamants juste",
+    "avant la nuit,",
+    "quelle chance"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee,",
+    "extraction en cours,",
+    "tenez bon les gars"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale",
+    "en solo apres",
+    "trois heures de",
+    "tentatives ratees"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20",
+    "secondes c est",
+    "un nouveau",
+    "record personnel"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin",
+    "du round tu",
+    "vas halluciner",
+    "je te promets"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait",
+    "ca devant tout le",
+    "monde en direct"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin",
+    "epique apres",
+    "quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo",
+    "maintenant sur la",
+    "chaine, allez voir"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard",
+    "detecte dans la",
+    "partie, preparez",
+    "vous au pire"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h",
+    "restera dans les",
+    "annales du jeu"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de",
+    "longueur tout",
+    "a fait moyenne",
+    "pour un titre"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilistice",
+    "xpialidocious et",
+    "autres joyeusetes",
+    "lexicales"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES",
+    "ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ",
+    "ŒŒŒ"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double",
+    "espace entre",
+    "chaque mot ici"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-dans-",
+    "ce-titre-qui-ne-finit-",
+    "jamais-vraiment"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/c",
+    "e/titre/qui/ne/finit/ja",
+    "mais"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8",
+    "9 10 11 12 13 14",
+    "15 16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W W",
+    "W W W W W W W",
+    "W W W W W W"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l",
+    "l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetinter",
+    "minablementlongici",
+    "fin"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!!",
+    "partout???",
+    "vraiment...",
+    "partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets]",
+    "{accolades}",
+    "«guillemets»",
+    "‹simples›"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par",
+    "un retour"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec",
+    "espace final"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe",
+    "AlTeRnÉe PoUr VoIr",
+    "Ce Que Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "montserrat-extrabold",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau",
+    "record absolu"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et le",
+    "chat devient fou"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses",
+    "avoir gagne mais",
+    "finalement non"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnell",
+    "ement"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long",
+    "comme",
+    "anticonstitutionnell",
+    "ement casse la ligne"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève,",
+    "forêt, cœur, naïf,",
+    "où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT CŒUR",
+    "NAÏF OÙ ÇA DÉJÀ",
+    "ÊTRE EN CAPITALES",
+    "ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en MAJUSCULES",
+    "pour voir si la",
+    "casse change la",
+    "coupe du texte"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation :",
+    "virgules, points;",
+    "deux-points: et",
+    "(parenthèses) !"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres",
+    "1234567890",
+    "melanges a du",
+    "texte 42 fois de suite"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et",
+    "mot-compose-",
+    "tres-long-qui-",
+    "doit-casser-",
+    "quelque-part"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i j k l m",
+    "n o p q r s t u v w x y z"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc",
+    "dddd eeee ffff gggg",
+    "hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www",
+    "Www Www Www",
+    "Www Www Www",
+    "Www Www Www"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii",
+    "iii iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de",
+    "toute la saison et",
+    "probablement de",
+    "ma carriere entiere"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du",
+    "stream sans aucune",
+    "hesitation possible"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des",
+    "diamants juste",
+    "avant la nuit,",
+    "quelle chance"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee,",
+    "extraction en cours,",
+    "tenez bon les gars"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale",
+    "en solo apres",
+    "trois heures de",
+    "tentatives ratees"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20 secondes",
+    "c est un nouveau",
+    "record personnel"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin",
+    "du round tu",
+    "vas halluciner",
+    "je te promets"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait",
+    "ca devant tout le",
+    "monde en direct"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin",
+    "epique apres",
+    "quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo",
+    "maintenant sur la",
+    "chaine, allez voir"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard",
+    "detecte dans la",
+    "partie, preparez",
+    "vous au pire"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h",
+    "restera dans les",
+    "annales du jeu"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de",
+    "longueur tout",
+    "a fait moyenne",
+    "pour un titre"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilistice",
+    "xpialidocious et",
+    "autres joyeusetes",
+    "lexicales"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES",
+    "ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ",
+    "ŒŒŒ"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double",
+    "espace entre",
+    "chaque mot ici"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-",
+    "dans-ce-titre-",
+    "qui-ne-finit-",
+    "jamais-vraiment"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/",
+    "ce/titre/qui/ne/finit/j",
+    "amais"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8 9 10 11 12",
+    "13 14 15 16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W W",
+    "W W W W W W W",
+    "W W W W W W"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l",
+    "l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetinter",
+    "minablementlongici",
+    "fin"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!!",
+    "partout???",
+    "vraiment...",
+    "partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets]",
+    "{accolades}",
+    "«guillemets»",
+    "‹simples›"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par un",
+    "retour"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec",
+    "espace final"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe",
+    "AlTeRnÉe PoUr VoIr",
+    "Ce Que Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "poppins-black",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau",
+    "record absolu"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et",
+    "le chat devient fou"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses",
+    "avoir gagne mais",
+    "finalement non"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnelle",
+    "ment"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long",
+    "comme",
+    "anticonstitutionnelle",
+    "ment casse la ligne"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève,",
+    "forêt, cœur, naïf,",
+    "où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT CŒUR",
+    "NAÏF OÙ ÇA DÉJÀ",
+    "ÊTRE EN CAPITALES",
+    "ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en MAJUSCULES",
+    "pour voir si la",
+    "casse change la",
+    "coupe du texte"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation :",
+    "virgules, points;",
+    "deux-points: et",
+    "(parenthèses) !"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres",
+    "1234567890",
+    "melanges a du texte",
+    "42 fois de suite"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et",
+    "mot-compose-",
+    "tres-long-qui-doit-",
+    "casser-quelque-part"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i j k l m",
+    "n o p q r s t u v w x y z"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc",
+    "dddd eeee ffff gggg",
+    "hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www",
+    "Www Www Www",
+    "Www Www Www",
+    "Www Www Www"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii iii",
+    "iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de",
+    "toute la saison et",
+    "probablement de",
+    "ma carriere entiere"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du",
+    "stream sans aucune",
+    "hesitation possible"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des",
+    "diamants juste avant",
+    "la nuit, quelle chance"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee,",
+    "extraction en cours,",
+    "tenez bon les gars"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale en solo",
+    "apres trois heures",
+    "de tentatives ratees"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20 secondes",
+    "c est un nouveau",
+    "record personnel"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin du round",
+    "tu vas halluciner",
+    "je te promets"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait",
+    "ca devant tout le",
+    "monde en direct"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin",
+    "epique apres",
+    "quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo",
+    "maintenant sur la",
+    "chaine, allez voir"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard detecte",
+    "dans la partie,",
+    "preparez vous au pire"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h",
+    "restera dans les",
+    "annales du jeu"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de",
+    "longueur tout a fait",
+    "moyenne pour un titre"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilisticex",
+    "pialidocious et autres",
+    "joyeusetes lexicales"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES",
+    "ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ",
+    "ŒŒŒ"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double espace",
+    "entre chaque mot ici"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-dans-",
+    "ce-titre-qui-ne-finit-",
+    "jamais-vraiment"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/c",
+    "e/titre/qui/ne/finit/ja",
+    "mais"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8 9 10 11 12",
+    "13 14 15 16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W",
+    "W W W W W W W",
+    "W W W W W W W"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l",
+    "l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetintermi",
+    "nablementlongici fin"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!!",
+    "partout??? vraiment...",
+    "partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets]",
+    "{accolades}",
+    "«guillemets»",
+    "‹simples›"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par un",
+    "retour"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec",
+    "espace final"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe",
+    "AlTeRnÉe PoUr VoIr",
+    "Ce Que Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "inter-extrabold",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau record absolu"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et",
+    "le chat devient fou"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses avoir",
+    "gagne mais finalement non"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnellement"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long comme",
+    "anticonstitutionnellement",
+    "casse la ligne"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève, forêt, cœur,",
+    "naïf, où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ",
+    "ÊTRE EN CAPITALES ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en MAJUSCULES",
+    "pour voir si la casse",
+    "change la coupe du texte"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation : virgules, points;",
+    "deux-points: et (parenthèses) !"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres 1234567890",
+    "melanges a du texte",
+    "42 fois de suite"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et mot-",
+    "compose-tres-long-qui-",
+    "doit-casser-quelque-part"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i j k l m",
+    "n o p q r s t u v w x y z"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc dddd eeee ffff",
+    "gggg hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www Www Www Www",
+    "Www Www Www Www Www Www"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de toute la",
+    "saison et probablement",
+    "de ma carriere entiere"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du stream",
+    "sans aucune hesitation possible"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des diamants juste",
+    "avant la nuit, quelle chance"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee, extraction",
+    "en cours, tenez bon les gars"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale en solo",
+    "apres trois heures",
+    "de tentatives ratees"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20 secondes c est",
+    "un nouveau record personnel"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin du round tu",
+    "vas halluciner je te promets"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait ca devant",
+    "tout le monde en direct"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin epique",
+    "apres quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo maintenant",
+    "sur la chaine, allez voir"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard detecte dans",
+    "la partie, preparez vous au pire"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h restera",
+    "dans les annales du jeu"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de longueur tout",
+    "a fait moyenne pour un titre"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilisticexpialidocio",
+    "us et autres joyeusetes",
+    "lexicales"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double espace",
+    "entre chaque mot ici"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-dans-ce-titre-",
+    "qui-ne-finit-jamais-vraiment"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/ce/titre/q",
+    "ui/ne/finit/jamais"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8 9 10 11 12",
+    "13 14 15 16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W W W W W",
+    "W W W W W W W W W W"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l",
+    "l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetinterminablement",
+    "longici fin"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!! partout???",
+    "vraiment... partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets] {accolades}",
+    "«guillemets» ‹simples›"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par un retour"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec espace final"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe AlTeRnÉe PoUr",
+    "VoIr Ce Que Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "bebas-neue",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau record absolu"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et",
+    "le chat devient fou"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses avoir",
+    "gagne mais finalement non"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnellement"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long comme",
+    "anticonstitutionnellement",
+    "casse la ligne"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève, forêt, cœur,",
+    "naïf, où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT CŒUR NAÏF",
+    "OÙ ÇA DÉJÀ ÊTRE EN",
+    "CAPITALES ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en MAJUSCULES",
+    "pour voir si la casse",
+    "change la coupe du texte"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation : virgules,",
+    "points; deux-points:",
+    "et (parenthèses) !"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres 1234567890",
+    "melanges a du texte",
+    "42 fois de suite"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et mot-",
+    "compose-tres-long-qui-",
+    "doit-casser-quelque-part"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i j k l m",
+    "n o p q r s t u v w x y z"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc",
+    "dddd eeee ffff gggg",
+    "hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www Www",
+    "Www Www Www Www",
+    "Www Www Www Www"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii iii",
+    "iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de toute la",
+    "saison et probablement",
+    "de ma carriere entiere"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du",
+    "stream sans aucune",
+    "hesitation possible"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des",
+    "diamants juste avant",
+    "la nuit, quelle chance"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee,",
+    "extraction en cours,",
+    "tenez bon les gars"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale en solo",
+    "apres trois heures",
+    "de tentatives ratees"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20 secondes",
+    "c est un nouveau",
+    "record personnel"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin du round",
+    "tu vas halluciner",
+    "je te promets"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait ca devant",
+    "tout le monde en direct"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin epique",
+    "apres quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo",
+    "maintenant sur la",
+    "chaine, allez voir"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard detecte",
+    "dans la partie,",
+    "preparez vous au pire"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h restera",
+    "dans les annales du jeu"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de",
+    "longueur tout a fait",
+    "moyenne pour un titre"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilisticexpialid",
+    "ocious et autres",
+    "joyeusetes lexicales"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double espace",
+    "entre chaque mot ici"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-dans-",
+    "ce-titre-qui-ne-finit-",
+    "jamais-vraiment"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/ce/titr",
+    "e/qui/ne/finit/jamais"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8 9 10 11 12",
+    "13 14 15 16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W W W W W",
+    "W W W W W W W W W W"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l",
+    "l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetinterminabl",
+    "ementlongici fin"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!! partout???",
+    "vraiment... partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets] {accolades}",
+    "«guillemets» ‹simples›"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par un",
+    "retour"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec",
+    "espace final"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe AlTeRnÉe PoUr",
+    "VoIr Ce Que Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "anton",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau record absolu"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et",
+    "le chat devient fou"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses avoir",
+    "gagne mais finalement non"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnellement"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long comme",
+    "anticonstitutionnellement",
+    "casse la ligne"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève,",
+    "forêt, cœur, naïf,",
+    "où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT CŒUR NAÏF",
+    "OÙ ÇA DÉJÀ ÊTRE EN",
+    "CAPITALES ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en MAJUSCULES",
+    "pour voir si la casse",
+    "change la coupe du texte"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation : virgules,",
+    "points; deux-points:",
+    "et (parenthèses) !"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres 1234567890",
+    "melanges a du texte",
+    "42 fois de suite"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et mot-",
+    "compose-tres-long-qui-",
+    "doit-casser-quelque-part"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i j k l m",
+    "n o p q r s t u v w x y z"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc",
+    "dddd eeee ffff gggg",
+    "hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www Www",
+    "Www Www Www Www",
+    "Www Www Www Www"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii",
+    "iii iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de toute la",
+    "saison et probablement",
+    "de ma carriere entiere"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du",
+    "stream sans aucune",
+    "hesitation possible"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des",
+    "diamants juste avant",
+    "la nuit, quelle chance"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee,",
+    "extraction en cours,",
+    "tenez bon les gars"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale en solo",
+    "apres trois heures",
+    "de tentatives ratees"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20 secondes",
+    "c est un nouveau",
+    "record personnel"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin du round",
+    "tu vas halluciner",
+    "je te promets"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait ca devant",
+    "tout le monde en direct"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin epique",
+    "apres quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo",
+    "maintenant sur la",
+    "chaine, allez voir"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard detecte",
+    "dans la partie,",
+    "preparez vous au pire"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h restera",
+    "dans les annales du jeu"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de",
+    "longueur tout a fait",
+    "moyenne pour un titre"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilisticexpialid",
+    "ocious et autres joyeusetes",
+    "lexicales"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double espace",
+    "entre chaque mot ici"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-dans-",
+    "ce-titre-qui-ne-finit-",
+    "jamais-vraiment"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/ce/titr",
+    "e/qui/ne/finit/jamais"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8 9 10 11 12",
+    "13 14 15 16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W W W W W",
+    "W W W W W W W W W W"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l",
+    "l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetinterminabl",
+    "ementlongici fin"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!! partout???",
+    "vraiment... partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets] {accolades}",
+    "«guillemets» ‹simples›"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par un",
+    "retour"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec",
+    "espace final"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe AlTeRnÉe PoUr",
+    "VoIr Ce Que Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "oswald-bold",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau record absolu"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et",
+    "le chat devient fou"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses",
+    "avoir gagne mais",
+    "finalement non"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnellem",
+    "ent"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long",
+    "comme",
+    "anticonstitutionnellem",
+    "ent casse la ligne"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève,",
+    "forêt, cœur, naïf,",
+    "où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT CŒUR",
+    "NAÏF OÙ ÇA DÉJÀ",
+    "ÊTRE EN CAPITALES",
+    "ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en MAJUSCULES",
+    "pour voir si la",
+    "casse change la",
+    "coupe du texte"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation : virgules,",
+    "points; deux-points:",
+    "et (parenthèses) !"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres",
+    "1234567890",
+    "melanges a du texte",
+    "42 fois de suite"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et",
+    "mot-compose-",
+    "tres-long-qui-doit-",
+    "casser-quelque-part"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i j k l m",
+    "n o p q r s t u v w x y z"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc",
+    "dddd eeee ffff gggg",
+    "hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www Www",
+    "Www Www Www Www",
+    "Www Www Www Www"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii iii",
+    "iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de",
+    "toute la saison et",
+    "probablement de",
+    "ma carriere entiere"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du",
+    "stream sans aucune",
+    "hesitation possible"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des",
+    "diamants juste avant",
+    "la nuit, quelle chance"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee,",
+    "extraction en cours,",
+    "tenez bon les gars"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale en solo",
+    "apres trois heures",
+    "de tentatives ratees"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20 secondes",
+    "c est un nouveau",
+    "record personnel"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin du round",
+    "tu vas halluciner",
+    "je te promets"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait",
+    "ca devant tout le",
+    "monde en direct"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin",
+    "epique apres",
+    "quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo",
+    "maintenant sur la",
+    "chaine, allez voir"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard detecte",
+    "dans la partie,",
+    "preparez vous au pire"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h",
+    "restera dans les",
+    "annales du jeu"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de",
+    "longueur tout a fait",
+    "moyenne pour un titre"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilisticexp",
+    "ialidocious et autres",
+    "joyeusetes lexicales"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES",
+    "ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ",
+    "ŒŒŒ"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double espace",
+    "entre chaque mot ici"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-dans-",
+    "ce-titre-qui-ne-finit-",
+    "jamais-vraiment"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/ce",
+    "/titre/qui/ne/finit/jama",
+    "is"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8 9 10 11 12",
+    "13 14 15 16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W W",
+    "W W W W W W",
+    "W W W W W W W"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l",
+    "l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetintermin",
+    "ablementlongici fin"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!!",
+    "partout??? vraiment...",
+    "partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets] {accolades}",
+    "«guillemets»",
+    "‹simples›"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par un",
+    "retour"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec",
+    "espace final"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe",
+    "AlTeRnÉe PoUr VoIr",
+    "Ce Que Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "space-grotesk-bold",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "GG",
+   "lignes": [
+    "GG"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "incroyable",
+   "lignes": [
+    "incroyable"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "nouveau record absolu",
+   "lignes": [
+    "nouveau record absolu"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "il clutch le 1v4 et le chat devient fou",
+   "lignes": [
+    "il clutch le 1v4 et",
+    "le chat devient fou"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "quand tu penses avoir gagne mais finalement non",
+   "lignes": [
+    "quand tu penses avoir",
+    "gagne mais finalement non"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "la reaction du chat etait completement imprevisible ce soir",
+   "lignes": [
+    "la reaction du chat",
+    "etait completement",
+    "imprevisible ce soir"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "anticonstitutionnellement",
+   "lignes": [
+    "anticonstitutionnellement"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "un mot tres long comme anticonstitutionnellement casse la ligne",
+   "lignes": [
+    "un mot tres long comme",
+    "anticonstitutionnellement",
+    "casse la ligne"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "ACCENTS: élève, forêt, cœur, naïf, où, ça, déjà, être",
+   "lignes": [
+    "ACCENTS: élève, forêt,",
+    "cœur, naïf, où, ça, déjà, être"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "ÉLÈVE FORÊT CŒUR NAÏF OÙ ÇA DÉJÀ ÊTRE EN CAPITALES ACCENTUÉES",
+   "lignes": [
+    "ÉLÈVE FORÊT CŒUR NAÏF",
+    "OÙ ÇA DÉJÀ ÊTRE EN",
+    "CAPITALES ACCENTUÉES"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "Tout en MAJUSCULES pour voir si la casse change la coupe du texte",
+   "lignes": [
+    "Tout en MAJUSCULES",
+    "pour voir si la casse",
+    "change la coupe du texte"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "ponctuation : virgules, points; deux-points: et (parenthèses) !",
+   "lignes": [
+    "ponctuation : virgules,",
+    "points; deux-points:",
+    "et (parenthèses) !"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "des chiffres 1234567890 melanges a du texte 42 fois de suite",
+   "lignes": [
+    "des chiffres 1234567890",
+    "melanges a du texte",
+    "42 fois de suite"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "trait-d-union et mot-compose-tres-long-qui-doit-casser-quelque-part",
+   "lignes": [
+    "trait-d-union et mot-",
+    "compose-tres-long-qui-",
+    "doit-casser-quelque-part"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+   "lignes": [
+    "a b c d e f g h i j k l m",
+    "n o p q r s t u v w x y z"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll",
+   "lignes": [
+    "aaaa bbbb cccc dddd eeee",
+    "ffff gggg hhhh iiii jjjj kkkk llll"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "Www Www Www Www Www Www Www Www Www Www Www Www",
+   "lignes": [
+    "Www Www Www Www",
+    "Www Www Www Www",
+    "Www Www Www Www"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "iii iii iii iii iii iii iii iii iii iii iii iii iii iii iii",
+   "lignes": [
+    "iii iii iii iii iii iii iii iii",
+    "iii iii iii iii iii iii iii"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "le pire fail de toute la saison et probablement de ma carriere entiere",
+   "lignes": [
+    "le pire fail de toute la",
+    "saison et probablement",
+    "de ma carriere entiere"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "meilleur moment du stream sans aucune hesitation possible",
+   "lignes": [
+    "meilleur moment du",
+    "stream sans aucune",
+    "hesitation possible"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "on a trouve des diamants juste avant la nuit, quelle chance",
+   "lignes": [
+    "on a trouve des",
+    "diamants juste avant",
+    "la nuit, quelle chance"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "zone securisee, extraction en cours, tenez bon les gars",
+   "lignes": [
+    "zone securisee, extraction",
+    "en cours, tenez bon les gars"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "victoire royale en solo apres trois heures de tentatives ratees",
+   "lignes": [
+    "victoire royale en solo",
+    "apres trois heures",
+    "de tentatives ratees"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "3 kills en 20 secondes c est un nouveau record personnel",
+   "lignes": [
+    "3 kills en 20 secondes c est",
+    "un nouveau record personnel"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "attends la fin du round tu vas halluciner je te promets",
+   "lignes": [
+    "attends la fin du round tu",
+    "vas halluciner je te promets"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "il a vraiment fait ca devant tout le monde en direct",
+   "lignes": [
+    "il a vraiment fait ca devant",
+    "tout le monde en direct"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "boss vaincu butin epique apres quarante minutes de combat acharne",
+   "lignes": [
+    "boss vaincu butin epique",
+    "apres quarante minutes",
+    "de combat acharne"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "nouveau clip dispo maintenant sur la chaine, allez voir",
+   "lignes": [
+    "nouveau clip dispo",
+    "maintenant sur la",
+    "chaine, allez voir"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "alerte tryhard detecte dans la partie, preparez vous au pire",
+   "lignes": [
+    "alerte tryhard detecte",
+    "dans la partie,",
+    "preparez vous au pire"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "ce but a 200 km/h restera dans les annales du jeu",
+   "lignes": [
+    "ce but a 200 km/h restera",
+    "dans les annales du jeu"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "mot",
+   "lignes": [
+    "mot"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "deux mots",
+   "lignes": [
+    "deux mots"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "trois petits mots",
+   "lignes": [
+    "trois petits mots"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "une phrase de longueur tout a fait moyenne pour un titre",
+   "lignes": [
+    "une phrase de longueur tout",
+    "a fait moyenne pour un titre"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "Supercalifragilisticexpialidocious et autres joyeusetes lexicales",
+   "lignes": [
+    "Supercalifragilisticexpialido",
+    "cious et autres joyeusetes",
+    "lexicales"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "fin",
+   "lignes": [
+    "fin"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "MAJUSCULES ACCENTUÉES ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ",
+   "lignes": [
+    "MAJUSCULES ACCENTUÉES",
+    "ÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ ŒŒŒ"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "un  double  espace  entre  chaque  mot  ici",
+   "lignes": [
+    "un double espace",
+    "entre chaque mot ici"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "tiret-partout-dans-ce-titre-qui-ne-finit-jamais-vraiment",
+   "lignes": [
+    "tiret-partout-dans-ce-titre-",
+    "qui-ne-finit-jamais-vraiment"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "slash/partout/dans/ce/titre/qui/ne/finit/jamais",
+   "lignes": [
+    "slash/partout/dans/ce/titre",
+    "/qui/ne/finit/jamais"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20",
+   "lignes": [
+    "1 2 3 4 5 6 7 8 9 10 11 12",
+    "13 14 15 16 17 18 19 20"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "W W W W W W W W W W W W W W W W W W W W",
+   "lignes": [
+    "W W W W W W W W W W",
+    "W W W W W W W W W W"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "l l l l l l l l l l l l l l l l l l l l l l l l",
+   "lignes": [
+    "l l l l l l l l l l l l l l l l l l l l l l l l"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "mot UNIQUEMENT enormissimeetinterminablementlongici fin",
+   "lignes": [
+    "mot UNIQUEMENT",
+    "enormissimeetinterminablem",
+    "entlongici fin"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "ponctuation!!! partout??? vraiment... partout;;; oui:::",
+   "lignes": [
+    "ponctuation!!! partout???",
+    "vraiment... partout;;; oui:::"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "(parenthèses) [crochets] {accolades} «guillemets» ‹simples›",
+   "lignes": [
+    "(parenthèses)",
+    "[crochets] {accolades}",
+    "«guillemets» ‹simples›"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "deux\nlignes forcées par un retour",
+   "lignes": [
+    "deux",
+    "lignes forcées par un retour"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "fin de ligne avec espace final ",
+   "lignes": [
+    "fin de ligne avec espace final"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "   espaces au début",
+   "lignes": [
+    "espaces au début"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "MiXeD CaSe AlTeRnÉe PoUr VoIr Ce Que Ça DoNnE iCi",
+   "lignes": [
+    "MiXeD CaSe AlTeRnÉe PoUr",
+    "VoIr Ce Que Ça DoNnE iCi"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "é",
+   "lignes": [
+    "é"
+   ]
+  },
+  {
+   "police": "barlow-condensed-black",
+   "texte": "W",
+   "lignes": [
+    "W"
+   ]
+  }
+ ]
+}
