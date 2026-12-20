@@ -1,0 +1,142 @@
+{
+ "_comment": "FROZEN ORACLE: the matrix CSS composes, read from Chromium with getComputedStyle(el).transform and transform-origin: 0 0, on 2026-12-20. It pins what `skew_x`/`skew_y` MEAN: skewX shifts x by y (CSS term `c`), skewY shifts y by x (term `b`), both the tangent of an angle in DEGREES, like `rotation`. It also pins the ORDER the engine composes in: translate, rotate, skew, scale, about the anchor - the chain in `css` is the one Chromium was given. matrix(a,b,c,d,e,f) is [[a,c,e],[b,d,f]].",
+ "tolerance": 1e-05,
+ "cas": [
+  {
+   "css": "skewX(10deg)",
+   "transform": {
+    "skew_x": 10
+   },
+   "matrix": [
+    1,
+    0,
+    0.176327,
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "css": "skewY(10deg)",
+   "transform": {
+    "skew_y": 10
+   },
+   "matrix": [
+    1,
+    0.176327,
+    0,
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "css": "skewX(-10deg)",
+   "transform": {
+    "skew_x": -10
+   },
+   "matrix": [
+    1,
+    0,
+    -0.176327,
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "css": "skewY(-10deg)",
+   "transform": {
+    "skew_y": -10
+   },
+   "matrix": [
+    1,
+    -0.176327,
+    0,
+    1,
+    0,
+    0
+   ]
+  },
+  {
+   "css": "rotate(20deg)",
+   "transform": {
+    "rotation": 20
+   },
+   "matrix": [
+    0.939693,
+    0.34202,
+    -0.34202,
+    0.939693,
+    0,
+    0
+   ]
+  },
+  {
+   "css": "scale(1.2,0.8)",
+   "transform": {
+    "scale_x": 1.2,
+    "scale_y": 0.8
+   },
+   "matrix": [
+    1.2,
+    0,
+    0,
+    0.8,
+    0,
+    0
+   ]
+  },
+  {
+   "css": "translate(30px,-12px)",
+   "transform": {
+    "dx": 30,
+    "dy": -12
+   },
+   "matrix": [
+    1,
+    0,
+    0,
+    1,
+    30,
+    -12
+   ]
+  },
+  {
+   "css": "rotate(20deg) skewX(8deg) scale(1.2,0.8)",
+   "transform": {
+    "rotation": 20,
+    "skew_x": 8,
+    "scale_x": 1.2,
+    "scale_y": 0.8
+   },
+   "matrix": [
+    1.12763,
+    0.410424,
+    -0.167964,
+    0.790208,
+    0,
+    0
+   ]
+  },
+  {
+   "css": "translate(30px,-12px) rotate(20deg) skewX(8deg) scale(1.2,0.8)",
+   "transform": {
+    "dx": 30,
+    "dy": -12,
+    "rotation": 20,
+    "skew_x": 8,
+    "scale_x": 1.2,
+    "scale_y": 0.8
+   },
+   "matrix": [
+    1.12763,
+    0.410424,
+    -0.167964,
+    0.790208,
+    30,
+    -12
+   ]
+  }
+ ]
+}
