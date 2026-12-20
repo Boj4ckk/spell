@@ -27,6 +27,7 @@ from spell.io.decoder import image_decoder
 from spell.render.rasterizer import (
     _active_span,
     _caret_state,
+    background_transform,
     rasterize,
 )
 from spell.scene import (
@@ -119,7 +120,8 @@ def _token(
 
     In the key: the whole frozen `content` (`_freeze`); the karaoke ACTIVE WORD span
     at `t` (`_active_span`) and the CARET STATE (`_caret_state`), the only time
-    dependencies of a title without animators (same calls as the rasterizer); pixel
+    dependencies of a title without animators (same calls as the rasterizer), plus the
+    BACKGROUND TRANSFORM at `t` (`background_transform`); pixel
     geometry (`_geometry`).
 
     Excluded: `x`, `y`, `z`, `transform`, `animation`, `opacity`, `blend`,
@@ -163,6 +165,10 @@ def _token(
         # showing the same cursor must share a key or the cache would not help while typing. `_freeze` because
         # the state holds a mutable `Transform`; forgetting it raises on the first frame.
         _freeze(_caret_state(content, t - layer.start)) if content.caret else None,
+        # An animated background paints differently at each instant, so its resolved transform enters the key
+        # (same call as the rasterizer). The transform, not the raw time: instants where the animation holds
+        # still share an entry, and a static background keeps a constant key.
+        _freeze(background_transform(content.background, t - layer.start)) if content.background else None,
         _geometry(scene_w, scene_h, scale, layer),
     )
 

@@ -10,7 +10,7 @@ compositor's job. This module returns an image the size of the layer's box.
 import itertools
 import math
 import re
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import skia
 
@@ -20,6 +20,7 @@ from spell.render import text_range
 from spell.render.animation import apply_tracks
 from spell.render.easing import ease_range
 from spell.scene import (
+    Animation,
     Glow,
     GradientFill,
     ImageContent,
@@ -653,10 +654,14 @@ def _required_pad(
         # Background overflow is measured on the shapes ACTUALLY drawn: in `block`/`line` they follow the ink
         # and may leave the layer box, which a reference frozen on `box_rect` would clip.
         # Measured on the FINAL geometry (polygon and transform included), which may leave the box.
+        # The background's own animation moves it over time, but the surface size must not: the shape is
+        # widened by the animation's whole excursion (`_anim_bound`), bounded once on keyframes like text.
+        animation = content.background.animation
         for path in _background_paths(content, layout, font_px, box_w, box_h):
-            bounds.join(
-                _styled_bound(content.background.style, path.getBounds(), box_w, box_h, scene_h)
-            )
+            shape = path.getBounds()
+            if animation is not None:
+                shape = _anim_bound(shape, [animation])
+            bounds.join(_styled_bound(content.background.style, shape, box_w, box_h, scene_h))
     if content.caret:
         # The caret sits at the end of the line, so outside the box once the text fills it: without this margin
         # it would be clipped just as it reaches the edge. The WHOLE band it sweeps is bounded (see
@@ -707,7 +712,7 @@ def _track_range(track: list[Keyframe]) -> tuple[float, float]:
     return low, high
 
 
-def _span(animators: list[TextAnimator], prop: str) -> tuple[float, float]:
+def _span(animators: Sequence[TextAnimator | Animation], prop: str) -> tuple[float, float]:
     """Return a property's interval SUMMED over animators.
 
     Animators compose: translations add, rotations too, so the sum of bounds bounds
@@ -722,7 +727,7 @@ def _span(animators: list[TextAnimator], prop: str) -> tuple[float, float]:
     return low, high
 
 
-def _scale_extreme(animators: list[TextAnimator], prop: str) -> float:
+def _scale_extreme(animators: Sequence[TextAnimator | Animation], prop: str) -> float:
     """Return a property's largest ABSOLUTE scale factor, at least 1.
 
     Scales MULTIPLY when composing: take the product of maxima, never under 1 (a
@@ -777,7 +782,7 @@ _MIN_PROJECTION_W = 0.25
 _TILT_WEIGHTS = (1.0, 0.5, 0.1)
 
 
-def _tilt_growth(animators: list[TextAnimator], hw: float, hh: float) -> tuple[float, float]:
+def _tilt_growth(animators: Sequence[TextAnimator | Animation], hw: float, hh: float) -> tuple[float, float]:
     """Return how far a `2hw x 2hh` box, centred on its pivot, grows under the animators' 3D tilt.
 
     A projection ENLARGES what is near the viewer (`W < 1`), so a unit tilted under a
@@ -812,7 +817,7 @@ def _tilt_growth(animators: list[TextAnimator], hw: float, hh: float) -> tuple[f
     return growth_x, growth_y
 
 
-def _anim_bound(ink: skia.Rect, animators: list[TextAnimator]) -> skia.Rect:
+def _anim_bound(ink: skia.Rect, animators: Sequence[TextAnimator | Animation]) -> skia.Rect:
     """Return the ink widened by the animators' excursion, bounded once for all.
 
     `dx`/`dy` move the ink; scale and rotation DILATE it about its centre. Contains the
@@ -905,19 +910,36 @@ def shape_points(
     ]
 
 
+def background_transform(background: Background, elapsed: float) -> Optional[Transform]:
+    """Return the background's transform at `elapsed` seconds of the layer clock.
+
+    The static `transform` is the base; each track of `background.animation` then
+    rewrites its property, as the caret's animation does. `None` when the background
+    has neither, so unanimated backgrounds keep their exact path.
+    """
+    if background.animation is None:
+        return background.transform
+    return apply_tracks(background.transform or Transform(), background.animation, elapsed)
+
+
 def _background_path(
-    background: Background, rect: skia.Rect, font_px: float
+    background: Background, rect: skia.Rect, font_px: float, elapsed: Optional[float]
 ) -> skia.Path:
-    """Return one background shape: rounded rect or polygon, then its own transform."""
+    """Return one background shape: rounded rect or polygon, then its own transform.
+
+    `elapsed` is the layer clock; `None` ignores the animation (static shape, used to
+    measure the surface margin).
+    """
     if background.shape is None:
         radius = background.radius * font_px
         path = skia.Path.RRect(skia.RRect.MakeRectXY(rect, radius, radius))
     else:
         path = skia.Path.Polygon(shape_points(background.shape, rect, font_px), True)
-    if background.transform is not None:
-        path.transform(
-            _unit_matrix(background.transform, (rect.centerX(), rect.centerY()))
-        )
+    transform = (
+        background.transform if elapsed is None else background_transform(background, elapsed)
+    )
+    if transform is not None:
+        path.transform(_unit_matrix(transform, (rect.centerX(), rect.centerY())))
     return path
 
 
@@ -927,12 +949,13 @@ def _background_paths(
     font_px: float,
     box_w: int,
     box_h: int,
+    elapsed: Optional[float] = None,
 ) -> list[skia.Path]:
     """Return the shapes the background fills, by mode and text ink.
 
     `box` keeps the whole box and never looks at ink. `block`/`line` hug the ink; with
     NO ink (empty text, or spaces) NOTHING is drawn, as CSS `clone`. `word` looks at
-    the LAST word only.
+    the LAST word only. `elapsed` is the layer clock for the background's animation.
     """
     background = content.background
     if background.mode == "box":
@@ -944,7 +967,7 @@ def _background_paths(
         else:
             inks = _inks(layout, background.mode)
         rects = [_grow(ink, pad_x, pad_y) for ink in inks if not ink.isEmpty()]
-    return [_background_path(background, rect, font_px) for rect in rects]
+    return [_background_path(background, rect, font_px, elapsed) for rect in rects]
 
 
 def _in_span(span: Optional[tuple[int, int]], index: int) -> bool:
@@ -1010,7 +1033,7 @@ def _rasterize_title(
         _paint_styled(
             content.background.style,
             _draw_paths(
-                canvas, _background_paths(content, layout, font_px, box_w, box_h)
+                canvas, _background_paths(content, layout, font_px, box_w, box_h, elapsed)
             ),
             box_w,
             box_h,

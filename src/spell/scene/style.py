@@ -95,6 +95,11 @@ class Background:
     `shape` replaces the rounded rectangle by a polygon resolved against each shape's own
     rect (`radius` is then unused). `transform` is applied to every shape about its own
     centre; only its geometric fields count (anchor and opacity are ignored).
+
+    `animation` is the background's OWN clock, on the layer's time (0 = layer start). The
+    background is an object apart from the text, so it must move alone (a ribbon slides in
+    while the words stay put). `Layer.animation` cannot: it moves the whole layer, text
+    included. Each track overrides the same property of the static `transform`.
     """
     style: Style
     radius: float = 0.2
@@ -103,6 +108,7 @@ class Background:
     mode: Literal['box', 'block', 'line', 'word'] = 'box'
     shape: Optional[list[Vertex]] = None
     transform: Optional[Transform] = None
+    animation: Optional["Animation"] = None
 
 
 @dataclass
