@@ -1,3 +1,4 @@
+import math
 from typing import Iterator, Optional
 
 import skia
@@ -101,7 +102,7 @@ def _push_transform(
 ) -> None:
     """Push the layer matrix; read it BACKWARDS (the last call applies first).
 
-    Anchor to origin, rotate, scale, anchor back, then shift by `dx`/`dy` (output
+    Anchor to origin, rotate, skew, scale, anchor back, then shift by `dx`/`dy` (output
     pixels, unscaled). `pos_*`, `box_*` are output pixels. The pivot is taken on the
     layer BOX, not the rasterized image, which is larger by the shadow/glow overflow:
     it would shift by the blur size and MOVE when the shadow is edited.
@@ -111,6 +112,12 @@ def _push_transform(
     canvas.translate(transform.dx, transform.dy)
     canvas.translate(pivot_x, pivot_y)
     canvas.rotate(transform.rotation)
+    # One Skia shear matrix [[1, tan skew_x], [tan skew_y, 1]], not two composed CSS
+    # skews: the two differ only when both angles are non-zero.
+    canvas.skew(
+        math.tan(math.radians(transform.skew_x)),
+        math.tan(math.radians(transform.skew_y)),
+    )
     canvas.scale(transform.scale_x, transform.scale_y)
     canvas.translate(-pivot_x, -pivot_y)
 

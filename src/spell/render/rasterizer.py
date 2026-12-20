@@ -244,6 +244,13 @@ def _scale(sx: float, sy: float) -> skia.Matrix:
     return matrix
 
 
+def _skew(degrees_x: float, degrees_y: float) -> skia.Matrix:
+    """Return the shear `[[1, tan x], [tan y, 1]]`: one Skia matrix, not two composed CSS skews."""
+    matrix = skia.Matrix()
+    matrix.setSkew(math.tan(math.radians(degrees_x)), math.tan(math.radians(degrees_y)))
+    return matrix
+
+
 def _compose(outer: skia.Matrix, inner: skia.Matrix) -> skia.Matrix:
     """Return `outer o inner`: `inner` applies first, then `outer`."""
     matrix = skia.Matrix()
@@ -252,7 +259,7 @@ def _compose(outer: skia.Matrix, inner: skia.Matrix) -> skia.Matrix:
 
 
 def _unit_matrix(transform, pivot: tuple[float, float]) -> skia.Matrix:
-    """Return a unit's matrix around ITS ink: `translate(p) rotate scale translate(-p)`.
+    """Return a unit's matrix around ITS ink: `translate(p) rotate skew scale translate(-p)`.
 
     Same operation order as a layer's transform (`compositor._push_transform`):
     `dx`/`dy` last, so in output pixels and unscaled. Only the anchor differs: the
@@ -262,6 +269,7 @@ def _unit_matrix(transform, pivot: tuple[float, float]) -> skia.Matrix:
     matrix = _translate(transform.dx, transform.dy)
     for operation in (
         _translate(px, py), _rotate(transform.rotation),
+        _skew(transform.skew_x, transform.skew_y),
         _scale(transform.scale_x, transform.scale_y), _translate(-px, -py),
     ):
         matrix = _compose(matrix, operation)

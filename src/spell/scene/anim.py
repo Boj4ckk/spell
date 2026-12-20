@@ -20,20 +20,26 @@ class Transform:
     dx: float = 0.0
     dy: float = 0.0
     rotation: float = 0.0
+    # Shear in DEGREES (its tangent is applied), like `rotation`. `skew_x` shifts x
+    # along y (CSS `skewX`), `skew_y` shifts y along x (CSS `skewY`).
+    skew_x: float = 0.0
+    skew_y: float = 0.0
     opacity: float = 1.0
 
 
-# The eight `Transform` fields, and only they, can be animated. A `Literal` so a typo is caught
+# The ten `Transform` fields, and only they, can be animated. A `Literal` so a typo is caught
 # rather than silently creating an attribute the composite ignores.
 Property = Literal[
-    'anchor_x', 'anchor_y', 'scale_x', 'scale_y', 'dx', 'dy', 'rotation', 'opacity'
+    'anchor_x', 'anchor_y', 'scale_x', 'scale_y', 'dx', 'dy', 'rotation',
+    'skew_x', 'skew_y', 'opacity',
 ]
 
 # Resting value of each property (a default `Transform()`): the "base" of a selector's proportion
 # formula. Anchors are absent: a text pivot is the unit's own ink, known only to the rasterizer.
 NEUTRAL: dict[str, float] = {
     'scale_x': 1.0, 'scale_y': 1.0,
-    'dx': 0.0, 'dy': 0.0, 'rotation': 0.0, 'opacity': 1.0,
+    'dx': 0.0, 'dy': 0.0, 'rotation': 0.0,
+    'skew_x': 0.0, 'skew_y': 0.0, 'opacity': 1.0,
 }
 
 # Segment easing, CSS style: a keyword or an explicit cubic Bezier `(x1, y1, x2, y2)` in
