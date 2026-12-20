@@ -74,6 +74,7 @@ def place(lines: list[list[Run]], leading: float, base: Font) -> TextLayout:
 
     Args:
         leading: baseline-to-baseline spacing, pixels.
+        letter_spacing: extra advance after every character, em.
 
     Baselines are evenly spaced by `leading`; font metrics only place the FIRST one
     and measure block height. Spacing by each line's ink would make leading jump as
@@ -107,6 +108,7 @@ def layout(
     max_width: float,
     leading: float,
     word_break: WordBreak = "break_word",
+    letter_spacing: float = 0.0,
 ) -> TextLayout:
     """Return the laid-out block for raw text: the engine's six layers chained.
 
@@ -116,5 +118,5 @@ def layout(
             close a line, and the block is as wide as its text.
         leading: baseline-to-baseline spacing, pixels.
     """
-    runs = [shape(run) for run in itemize(text, font_id, size)]
+    runs = [shape(run) for run in itemize(text, font_id, size, letter_spacing)]
     return place(wrap(runs, max_width, word_break), leading, base_font(font_id, size))

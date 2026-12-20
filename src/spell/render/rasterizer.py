@@ -1003,6 +1003,7 @@ def _rasterize_title(
         math.inf if point else box_w,
         LINE_HEIGHT * font_px,
         content.word_break,
+        content.letter_spacing,
     )
 
     if point:

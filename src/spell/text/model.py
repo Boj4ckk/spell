@@ -22,6 +22,8 @@ class Run:
     # VERTICAL offset per glyph, in canvas pixels (downward): the GPOS `y_offset`, which stacks
     # accents (`mark`, `mkmk`); without it two diacritics would overlap.
     offsets_y: list[float] = field(default_factory=list)
+    # Extra advance after every character, in EM of the font size (CSS `letter-spacing`); read by `shape`.
+    letter_spacing: float = 0.0
 
 
 @dataclass

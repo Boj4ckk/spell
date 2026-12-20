@@ -239,6 +239,7 @@ def _slice_run(run: Run, a: int, b: int) -> Run:
         positions=[run.positions[k] - x0 for k in keep],
         clusters=[run.clusters[k] - a for k in keep],
         offsets_y=[run.offsets_y[k] for k in keep],
+        letter_spacing=run.letter_spacing,
     )
 
 

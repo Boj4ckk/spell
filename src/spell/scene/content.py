@@ -67,6 +67,9 @@ class TitleContent:
     # Caret at the boundary of the revealed text (see `Caret`). On the TITLE, since the text carries
     # the unit boundaries it snaps to. `None` is the bit-exact path: no stroke, no margin.
     caret: Optional[Caret] = None
+    # Extra space after EVERY character, in EM of the font size (CSS `letter-spacing`, so it follows the title size).
+    # The last character and spaces count too: n characters add n times the spacing. Negative tightens; 0 is bit-exact.
+    letter_spacing: float = 0.0
 
 @dataclass
 class SourceZone:
