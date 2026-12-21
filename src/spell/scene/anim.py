@@ -1,5 +1,6 @@
 """ANIMATION: transform, keyframes, tracks, selectors and text animators."""
 
+import math
 from dataclasses import dataclass, field
 from typing import Literal, Optional, Union
 
@@ -33,13 +34,47 @@ class Transform:
     # a camera on the layer.
     perspective: float = 0.0
     opacity: float = 1.0
+    # CSS `filter`, applied in this order: blur, hue-rotate, saturate, brightness, drop-shadow. `blur` and
+    # `shadow_blur` are gaussian standard deviations, as in `blur()` and the third length of `drop-shadow()`.
+    # Every length is in PIXELS, like `dx`/`dy`; `hue_rotate` in degrees.
+    blur: float = 0.0
+    brightness: float = 1.0
+    saturate: float = 1.0
+    hue_rotate: float = 0.0
+    shadow_x: float = 0.0
+    shadow_y: float = 0.0
+    shadow_blur: float = 0.0
+    # 0 means no shadow.
+    shadow_opacity: float = 0.0
+    shadow_color: str = "#000000"
+    # CSS `clip-path` on the element box, after the filters and before the transform; None = not clipped.
+    # `clip_circle`: radius of `circle()` at 50% 50%, as the fraction its percentage stands for.
+    clip_circle: Optional[float] = None
+    # The four corners of a `polygon()` (top-left, top-right, bottom-right, bottom-left), in fractions of
+    # the box, outside [0, 1] allowed. A None among set ones is that corner of the box.
+    clip_x0: Optional[float] = None
+    clip_y0: Optional[float] = None
+    clip_x1: Optional[float] = None
+    clip_y1: Optional[float] = None
+    clip_x2: Optional[float] = None
+    clip_y2: Optional[float] = None
+    clip_x3: Optional[float] = None
+    clip_y3: Optional[float] = None
+    # TEXT UNITS only: `color_mix` goes from the style's `fill` (0) to its `alt_fill` (1); `box_opacity`
+    # fades in a rectangle of `alt_fill` behind the unit.
+    color_mix: float = 0.0
+    box_opacity: float = 0.0
 
 
-# The thirteen `Transform` fields, and only they, can be animated. A `Literal` so a typo is caught
+# The animatable `Transform` fields (`shadow_color` is not one). A `Literal` so a typo is caught
 # rather than silently creating an attribute the composite ignores.
 Property = Literal[
     'anchor_x', 'anchor_y', 'scale_x', 'scale_y', 'dx', 'dy', 'rotation',
     'skew_x', 'skew_y', 'rotate_x', 'rotate_y', 'perspective', 'opacity',
+    'blur', 'brightness', 'saturate', 'hue_rotate',
+    'shadow_x', 'shadow_y', 'shadow_blur', 'shadow_opacity',
+    'clip_circle', 'clip_x0', 'clip_y0', 'clip_x1', 'clip_y1', 'clip_x2', 'clip_y2', 'clip_x3', 'clip_y3',
+    'color_mix', 'box_opacity',
 ]
 
 # Resting value of each property (a default `Transform()`): the "base" of a selector's proportion
@@ -49,6 +84,23 @@ NEUTRAL: dict[str, float] = {
     'dx': 0.0, 'dy': 0.0, 'rotation': 0.0,
     'skew_x': 0.0, 'skew_y': 0.0, 'rotate_x': 0.0, 'rotate_y': 0.0, 'perspective': 0.0,
     'opacity': 1.0,
+    'blur': 0.0, 'brightness': 1.0, 'saturate': 1.0, 'hue_rotate': 0.0,
+    'shadow_x': 0.0, 'shadow_y': 0.0, 'shadow_blur': 0.0, 'shadow_opacity': 0.0,
+    'color_mix': 0.0, 'box_opacity': 0.0,
+}
+
+# The clip that cuts exactly the box: where a partly weighted selector starts from. No clip at
+# all (None) differs: it lets effects overflow the box.
+CLIP_NEUTRAL: dict[str, float] = {
+    'clip_circle': math.sqrt(0.5),
+    'clip_x0': 0.0, 'clip_y0': 0.0, 'clip_x1': 1.0, 'clip_y1': 0.0,
+    'clip_x2': 1.0, 'clip_y2': 1.0, 'clip_x3': 0.0, 'clip_y3': 1.0,
+}
+
+# The properties a text title needs to compose each unit as a whole element.
+ELEMENT_PROPERTIES = frozenset(CLIP_NEUTRAL) | {
+    'blur', 'brightness', 'saturate', 'hue_rotate',
+    'shadow_x', 'shadow_y', 'shadow_blur', 'shadow_opacity', 'color_mix', 'box_opacity',
 }
 
 # Segment easing, CSS style: a keyword or an explicit cubic Bezier `(x1, y1, x2, y2)` in
@@ -83,6 +135,8 @@ class Animation:
     Outside the keyframe range the nearest value is HELD, never extrapolated.
     """
     tracks: dict[Property, list[Keyframe]] = field(default_factory=dict)
+    # Colour of the drop shadow the tracks animate, "#rrggbb"; None keeps the base transform's.
+    shadow_color: Optional[str] = None
 
 
 # Range-selector units, as in Lottie and Skottie.
@@ -118,10 +172,17 @@ class TextAnimator:
     """Animated properties times a range selector: the text animator.
 
     Tracks are keyed by `Property` like `Animation`, using the same keyframes and
-    clock. Only the geometry of a `Transform` is animatable (`dx`, `dy`, `scale_x`,
-    `scale_y`, `rotation`, the 3D tilt, `opacity`): the pivot is each unit's own ink, known only
-    to the rasterizer. The value applies IN PROPORTION to the selector's weight;
-    several animators on one title compose independently.
+    clock. The value applies IN PROPORTION to the selector's weight (anchors excepted);
+    several animators on one title compose independently: transforms in animator order,
+    filters chained, clips intersected, the largest `color_mix` and `box_opacity`.
     """
     selector: RangeSelector
     tracks: dict[Property, list[Keyframe]] = field(default_factory=dict)
+    # Seconds, signed: unit i reads the tracks (not the selector) at `t - i * stagger`, i counting every
+    # unit of the selector.
+    stagger: float = 0.0
+    # What pivot and clip refer to. 'ink': the unit's own ink, pivot at its centre (anchor tracks are
+    # ignored). 'box': its CSS `inline-block` box (advance width x line height), pivot at
+    # `anchor_x`/`anchor_y` of it.
+    box: Literal['ink', 'box'] = 'ink'
+    shadow_color: Optional[str] = None

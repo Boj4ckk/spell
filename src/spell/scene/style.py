@@ -63,6 +63,8 @@ class Style:
     strokes: list[Stroke] = field(default_factory=list)
     shadows: list[Shadow] = field(default_factory=list)
     glows: list[Glow] = field(default_factory=list)
+    # Second colour of a title: the end of `color_mix` and the fill of the `box_opacity` rectangle.
+    alt_fill: Optional[Fill] = None
 
 
 @dataclass

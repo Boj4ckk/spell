@@ -16,7 +16,7 @@ import skia
 
 from spell.contracts import typography as title_contract
 from spell.io.decoder import image_decoder, video_decoder
-from spell.render import text_range
+from spell.render import effects, text_range
 from spell.render.animation import apply_tracks
 from spell.render.easing import ease_range
 from spell.scene import (
@@ -35,6 +35,7 @@ from spell.scene import (
     Transform,
     VideoContent,
 )
+from spell.scene.anim import ELEMENT_PROPERTIES
 from spell.scene.style import Background, Fill, Vertex
 from spell.text.model import Run, TextLayout
 from spell.text.place import block_ink
@@ -317,19 +318,71 @@ def _unit_matrix(transform, pivot: tuple[float, float]) -> skia.Matrix:
     return matrix
 
 
-def _units_of(animator, text: str, glyphs, elapsed: float):
-    """Return the animator's units and each glyph's unit index (None if outside the selector)."""
+def _unit_boxes(layout: TextLayout, leading: float) -> dict[int, skia.Rect]:
+    """Return, per source character, its share of a CSS `inline-block` box.
+
+    Width is the pen advance (letter spacing included), height the line height, placed
+    around the font's ascent and descent with equal half-leading, both rounded to whole
+    pixels as Chromium does.
+    """
+    boxes: dict[int, skia.Rect] = {}
+    for line in layout.lines:
+        for run in line.runs:
+            metrics = run.font.skia.getMetrics()
+            ascent, descent = round(-metrics.fAscent), round(metrics.fDescent)
+            top = line.baseline - ascent - (leading - ascent - descent) / 2
+            ends = [*run.positions[1:], run.width]
+            for start, end, cluster in zip(run.positions, ends, run.clusters):
+                cell = skia.Rect.MakeXYWH(line.x + run.dx + start, top, end - start, leading)
+                boxes.setdefault(run.source + cluster, skia.Rect(cell.left(), cell.top(), cell.right(), cell.bottom())).join(cell)
+    return boxes
+
+
+def _ink(members: list[tuple[int, int, float, float, skia.Font]]) -> skia.Rect:
+    ink = skia.Rect.MakeEmpty()
+    for _, glyph, x, y, font in members:
+        ink.join(font.getBounds([glyph])[0].makeOffset(x, y))
+    return ink
+
+
+def _span_box(cells: dict[int, skia.Rect], span: tuple[int, int]) -> skia.Rect:
+    box = skia.Rect.MakeEmpty()
+    for index in range(*span):
+        if index in cells:
+            box.join(cells[index])
+    return box
+
+
+def _units_of(animator, text: str, glyphs, elapsed: float, cells: Optional[dict] = None):
+    """Return the animator's units and each glyph's unit index (None if outside the selector).
+
+    A unit is `(weight, pivot, transform, reference box, first source index)`. `cells`
+    (`_unit_boxes`) is needed by box pivots only.
+    """
     spans_and_weights = text_range.unit_weights(text, animator, elapsed)
     indices = text_range.glyph_units([g[0] for g in glyphs], spans_and_weights)
-    values = text_range.animated_values(animator, elapsed)
+    values = None if animator.stagger else text_range.animated_values(animator, elapsed)
     members: list[list] = [[] for _ in spans_and_weights]
     for glyph, index in zip(glyphs, indices):
         if index is not None:
             members[index].append(glyph)
-    units = [
-        (weight, _ink_center(mem), text_range.unit_transform(values, weight))
-        for (_, weight), mem in zip(spans_and_weights, members)
-    ]
+    units = []
+    for i, ((span, weight), mem) in enumerate(zip(spans_and_weights, members)):
+        transform = text_range.unit_transform(
+            values if values is not None
+            else text_range.animated_values(animator, elapsed - i * animator.stagger),
+            weight,
+        )
+        if animator.shadow_color is not None:
+            transform.shadow_color = animator.shadow_color
+        if animator.box == "box":
+            box = _span_box(cells, span)
+            pivot = (box.left() + transform.anchor_x * box.width(),
+                     box.top() + transform.anchor_y * box.height())
+        else:
+            box = _ink(mem)
+            pivot = _ink_center(mem)
+        units.append((weight, pivot, transform, box, span[0]))
     return units, indices
 
 
@@ -343,7 +396,7 @@ def _motion(key, assigns) -> tuple[skia.Matrix, float]:
     for index, (units, _) in zip(key, assigns):
         if index is None:
             continue
-        _, pivot, transform = units[index]
+        _, pivot, transform, _, _ = units[index]
         matrix = _compose(_unit_matrix(transform, pivot), matrix)
         opacity *= transform.opacity
     return matrix, opacity
@@ -351,7 +404,7 @@ def _motion(key, assigns) -> tuple[skia.Matrix, float]:
 
 def _draw_units(
     canvas: skia.Canvas, layout: TextLayout, content: TitleContent,
-    elapsed: float, keep: Keep,
+    elapsed: float, keep: Keep, leading: float,
 ) -> Draw:
     """Return a `Draw` with one blob and one matrix per unit.
 
@@ -360,7 +413,8 @@ def _draw_units(
     (shadow, glow, stroke, fill) move together: a letter's shadow stays with it.
     """
     glyphs = [glyph for glyph in _glyphs(layout) if keep(glyph[0])]
-    assigns = [_units_of(a, content.text, glyphs, elapsed) for a in content.animators]
+    cells = _unit_boxes(layout, leading) if any(a.box == "box" for a in content.animators) else None
+    assigns = [_units_of(a, content.text, glyphs, elapsed, cells) for a in content.animators]
     groups: dict[tuple, list] = {}
     for index, glyph in enumerate(glyphs):
         groups.setdefault(tuple(a[1][index] for a in assigns), []).append(glyph)
@@ -384,7 +438,7 @@ def _draw_units(
 
 def _text_draw(
     canvas: skia.Canvas, layout: TextLayout, content: TitleContent,
-    elapsed: float, keep: Keep,
+    elapsed: float, keep: Keep, leading: float,
 ) -> Draw:
     """Return the text `Draw`: a blob per run, or per unit when an animator exists.
 
@@ -392,8 +446,106 @@ def _text_draw(
     for existing titles: per-unit selection exists only when requested.
     """
     if content.animators:
-        return _draw_units(canvas, layout, content, elapsed, keep)
+        return _draw_units(canvas, layout, content, elapsed, keep, leading)
     return _draw_lines(canvas, layout, keep)
+
+
+def _as_elements(content: TitleContent) -> bool:
+    """Return True when some animator animates a property only a whole element can take.
+
+    Decided on the tracks, not on the instant: the paint order of a title must not
+    change between two frames.
+    """
+    return any(
+        track and name in ELEMENT_PROPERTIES
+        for animator in content.animators
+        for name, track in animator.tracks.items()
+    )
+
+
+def _mixed_fill(style: Style, mix: float, box_w: int, box_h: int) -> Optional[skia.Paint]:
+    """Return the fill paint between `style.fill` and `style.alt_fill`, or None at rest.
+
+    Interpolated premultiplied, as CSS interpolates colours, in ONE draw: painting one
+    fill over the other would thicken the antialiased edges.
+    """
+    mix = min(1.0, mix)
+    if style.alt_fill is None or mix <= 0:
+        return None
+    shaders = []
+    for fill in (style.fill, style.alt_fill):
+        paint = _paint(fill, box_w, box_h)
+        shaders.append(paint.getShader() or skia.Shaders.Color(paint.getColor()))
+    return skia.Paint(AntiAlias=True, Shader=skia.Shaders.Lerp(mix, *shaders), Style=skia.Paint.kFill_Style)
+
+
+def _paint_elements(
+    canvas: skia.Canvas, layout: TextLayout, content: TitleContent, style: Style,
+    elapsed: float, keep: Keep, box_w: int, box_h: int, scene_h: int, leading: float,
+) -> None:
+    """Paint each unit WHOLE (box, shadows, strokes, fill), then filter, clip and place it.
+
+    Units are independent elements, like CSS `inline-block` spans, so each effect stack
+    moves with its unit and a later unit covers an earlier one.
+    """
+    glyphs = _glyphs(layout)
+    cells = _unit_boxes(layout, leading)
+    assigns = [_units_of(a, content.text, glyphs, elapsed, cells) for a in content.animators]
+    groups: dict[tuple, list] = {}
+    for index, glyph in enumerate(glyphs):
+        groups.setdefault(tuple(a[1][index] for a in assigns), []).append(glyph)
+
+    for key, members in groups.items():
+        matrix, opacity = _motion(key, assigns)
+        kept = [glyph for glyph in members if keep(glyph[0])]
+        if opacity <= 0 or not kept:
+            continue
+        image_filter, clips, boxes, mix = None, [], [], 0.0
+        for index, (units, _) in zip(key, assigns):
+            if index is None:
+                continue
+            _, _, transform, box, first = units[index]
+            image_filter = effects.filter_of(transform, image_filter)
+            clips += effects.clips_of(transform, box)
+            mix = max(mix, transform.color_mix)
+            # A unit wider than the group (a word under a letter animator) paints its box once,
+            # with the group holding its first character.
+            if transform.box_opacity > 0 and any(glyph[0] == first for glyph in members):
+                boxes.append((box, min(1.0, transform.box_opacity)))
+        if style.alt_fill is None:
+            boxes = []
+        bounds = _ink(kept)
+        for box, _ in boxes:
+            bounds.join(box)
+        bounds = _grow(_styled_bound(style, bounds, box_w, box_h, scene_h), 2, 2)
+
+        canvas.save()
+        canvas.concat(matrix)
+        with effects.element(canvas, image_filter, clips, opacity, bounds):
+            for box, alpha in boxes:
+                paint = _paint(style.alt_fill, box_w, box_h)
+                paint.setAlphaf(paint.getAlphaf() * alpha)
+                canvas.drawRect(box, paint)
+            blob = _blob(kept)
+            _paint_styled(
+                style,
+                lambda paint, dx=0.0, dy=0.0, blob=blob: canvas.drawTextBlob(blob, dx, dy, paint),
+                box_w, box_h, scene_h,
+                _mixed_fill(style, mix, box_w, box_h),
+            )
+        canvas.restore()
+
+
+def _paint_text(
+    canvas: skia.Canvas, layout: TextLayout, content: TitleContent, style: Style,
+    elapsed: float, keep: Keep, box_w: int, box_h: int, scene_h: int, leading: float,
+) -> None:
+    """Paint the glyphs `keep` selects with `style`, by passes or by elements."""
+    if _as_elements(content):
+        _paint_elements(canvas, layout, content, style, elapsed, keep, box_w, box_h, scene_h, leading)
+        return
+    draw = _text_draw(canvas, layout, content, elapsed, keep, leading)
+    _paint_styled(style, draw, box_w, box_h, scene_h)
 
 
 def _draw_paths(canvas: skia.Canvas, paths: list[skia.Path]) -> Draw:
@@ -528,6 +680,7 @@ def _paint_styled(
     box_w: int,
     box_h: int,
     scene_h: int,
+    fill_paint: Optional[skia.Paint] = None,
 ) -> None:
     """Paint a shape with its effects, back to front.
 
@@ -564,7 +717,7 @@ def _paint_styled(
             )
         )
 
-    draw(_paint(style.fill, box_w, box_h, Style=skia.Paint.kFill_Style))
+    draw(fill_paint or _paint(style.fill, box_w, box_h, Style=skia.Paint.kFill_Style))
 
     for glow in style.glows:
         if glow.kind == "inner":
@@ -650,6 +803,8 @@ def _required_pad(
         # outside the surface is clipped, and one pushed fully out DISAPPEARS without a message. No animator,
         # no widening: the margin of existing titles stays bit-identical.
         bounds.join(_anim_bound(bounds, content.animators))
+        if _as_elements(content) or any(a.box == "box" for a in content.animators):
+            bounds.join(_units_bound(content, layout, box_w, box_h, scene_h, LINE_HEIGHT * font_px))
     if content.background:
         # Background overflow is measured on the shapes ACTUALLY drawn: in `block`/`line` they follow the ink
         # and may leave the layer box, which a reference frozen on `box_rect` would clip.
@@ -661,6 +816,8 @@ def _required_pad(
             shape = path.getBounds()
             if animation is not None:
                 shape = _anim_bound(shape, [animation])
+            if _background_as_element(content.background):
+                shape = _background_reach(shape, content.background)
             bounds.join(_styled_bound(content.background.style, shape, box_w, box_h, scene_h))
     if content.caret:
         # The caret sits at the end of the line, so outside the box once the text fills it: without this margin
@@ -669,6 +826,68 @@ def _required_pad(
         band = _caret_band(layout, content.caret, font_px)
         bounds.join(_styled_bound(content.caret.style, band, box_w, box_h, scene_h))
     return _pad_for(bounds, box_w, box_h)
+
+
+def _units_bound(
+    content: TitleContent, layout: TextLayout, box_w: int, box_h: int, scene_h: int, leading: float,
+) -> skia.Rect:
+    """Return a bound of every unit at every instant: boxes, pivots, skews and filters included.
+
+    Each animator is applied in turn to each unit, about that animator's pivot.
+    """
+    glyphs = _glyphs(layout)
+    cells = _unit_boxes(layout, leading)
+    assigns = [_units_of(a, content.text, glyphs, 0.0, cells) for a in content.animators]
+    total = skia.Rect.MakeEmpty()
+    for index, glyph in enumerate(glyphs):
+        rect = _ink([glyph])
+        if glyph[0] in cells:
+            rect.join(cells[glyph[0]])
+        for animator, (units, indices) in zip(content.animators, assigns):
+            unit = indices[index]
+            if unit is not None:
+                rect.join(units[unit][3])
+        rect = _styled_bound(content.style, rect, box_w, box_h, scene_h)
+        scale = 1.0
+        for animator, (units, indices) in zip(content.animators, assigns):
+            unit = indices[index]
+            if unit is None:
+                continue
+            _, (px, py), _, box, _ = units[unit]
+            pivots = [(px, py)]
+            if animator.box == "box":
+                xs, ys = (
+                    _track_range(animator.tracks[name]) if animator.tracks.get(name) else (0.5, 0.5)
+                    for name in ("anchor_x", "anchor_y")
+                )
+                pivots = [(box.left() + x * box.width(), box.top() + y * box.height()) for x in xs for y in ys]
+            moved = skia.Rect(rect.left(), rect.top(), rect.right(), rect.bottom())
+            for px, py in pivots:
+                hw = max(px - rect.left(), rect.right() - px)
+                hh = max(py - rect.top(), rect.bottom() - py)
+                tan_x, tan_y = (
+                    math.tan(math.radians(min(89.0, max(map(abs, _span([animator], name))))))
+                    for name in ("skew_x", "skew_y")
+                )
+                hw, hh = hw + tan_x * hh, hh + tan_y * hw
+                moved.join(_anim_bound(skia.Rect.MakeLTRB(px - hw, py - hh, px + hw, py + hh), [animator]))
+            rect = moved
+            scale *= max(_scale_extreme([animator], "scale_x"), _scale_extreme([animator], "scale_y"))
+        margin = effects.reach(content.animators, _track_range) * scale + 1
+        total.join(_grow(rect, margin, margin))
+    return total
+
+
+def _background_reach(shape: skia.Rect, background: Background) -> skia.Rect:
+    """Return the shape's bound widened by the filters the background animates or carries."""
+    animators = [background.animation] if background.animation else []
+    static = background.transform or Transform()
+    scale = max(
+        abs(static.scale_x), abs(static.scale_y),
+        _scale_extreme(animators, "scale_x"), _scale_extreme(animators, "scale_y"),
+    )
+    margin = effects.reach(animators, _track_range, static) * scale + 1
+    return _grow(shape, margin, margin)
 
 
 def _pad_for(bounds: skia.Rect, box_w: int, box_h: int) -> int:
@@ -922,6 +1141,22 @@ def background_transform(background: Background, elapsed: float) -> Optional[Tra
     return apply_tracks(background.transform or Transform(), background.animation, elapsed)
 
 
+def _background_as_element(background: Background) -> bool:
+    """Return True when the background filters or clips, at some instant or always."""
+    animated = background.animation is not None and any(
+        track and name in ELEMENT_PROPERTIES for name, track in background.animation.tracks.items()
+    )
+    return animated or (background.transform is not None and effects.is_active(background.transform))
+
+
+def _plain_path(background: Background, rect: skia.Rect, font_px: float) -> skia.Path:
+    """Return one background shape before any transform: rounded rect or polygon."""
+    if background.shape is None:
+        radius = background.radius * font_px
+        return skia.Path.RRect(skia.RRect.MakeRectXY(rect, radius, radius))
+    return skia.Path.Polygon(shape_points(background.shape, rect, font_px), True)
+
+
 def _background_path(
     background: Background, rect: skia.Rect, font_px: float, elapsed: Optional[float]
 ) -> skia.Path:
@@ -930,17 +1165,47 @@ def _background_path(
     `elapsed` is the layer clock; `None` ignores the animation (static shape, used to
     measure the surface margin).
     """
-    if background.shape is None:
-        radius = background.radius * font_px
-        path = skia.Path.RRect(skia.RRect.MakeRectXY(rect, radius, radius))
-    else:
-        path = skia.Path.Polygon(shape_points(background.shape, rect, font_px), True)
+    path = _plain_path(background, rect, font_px)
     transform = (
         background.transform if elapsed is None else background_transform(background, elapsed)
     )
     if transform is not None:
         path.transform(_unit_matrix(transform, (rect.centerX(), rect.centerY())))
     return path
+
+
+def _background_rects(
+    content: TitleContent, layout: TextLayout, font_px: float, box_w: int, box_h: int,
+) -> list[skia.Rect]:
+    """Return the rectangles the background shapes are built on, by mode and text ink."""
+    background = content.background
+    if background.mode == "box":
+        return [skia.Rect.MakeWH(box_w, box_h)]
+    pad_x, pad_y = background.pad_x * font_px, background.pad_y * font_px
+    if background.mode == "word":
+        inks = [_tail_ink(layout, content.text)]
+    else:
+        inks = _inks(layout, background.mode)
+    return [_grow(ink, pad_x, pad_y) for ink in inks if not ink.isEmpty()]
+
+
+def _paint_background_elements(
+    canvas: skia.Canvas, content: TitleContent, layout: TextLayout, font_px: float,
+    box_w: int, box_h: int, scene_h: int, elapsed: float,
+) -> None:
+    """Paint each background shape as one element: styled, filtered, clipped, then placed."""
+    background = content.background
+    transform = background_transform(background, elapsed) or Transform()
+    for rect in _background_rects(content, layout, font_px, box_w, box_h):
+        path = _plain_path(background, rect, font_px)
+        bounds = _grow(_styled_bound(background.style, path.getBounds(), box_w, box_h, scene_h), 2, 2)
+        canvas.save()
+        canvas.concat(_unit_matrix(transform, (rect.centerX(), rect.centerY())))
+        with effects.element(
+            canvas, effects.filter_of(transform), effects.clips_of(transform, rect), bounds=bounds,
+        ):
+            _paint_styled(background.style, _draw_paths(canvas, [path]), box_w, box_h, scene_h)
+        canvas.restore()
 
 
 def _background_paths(
@@ -957,17 +1222,10 @@ def _background_paths(
     NO ink (empty text, or spaces) NOTHING is drawn, as CSS `clone`. `word` looks at
     the LAST word only. `elapsed` is the layer clock for the background's animation.
     """
-    background = content.background
-    if background.mode == "box":
-        rects = [skia.Rect.MakeWH(box_w, box_h)]
-    else:
-        pad_x, pad_y = background.pad_x * font_px, background.pad_y * font_px
-        if background.mode == "word":
-            inks = [_tail_ink(layout, content.text)]
-        else:
-            inks = _inks(layout, background.mode)
-        rects = [_grow(ink, pad_x, pad_y) for ink in inks if not ink.isEmpty()]
-    return [_background_path(background, rect, font_px, elapsed) for rect in rects]
+    return [
+        _background_path(content.background, rect, font_px, elapsed)
+        for rect in _background_rects(content, layout, font_px, box_w, box_h)
+    ]
 
 
 def _in_span(span: Optional[tuple[int, int]], index: int) -> bool:
@@ -1030,7 +1288,9 @@ def _rasterize_title(
 
     # The box first (it is behind the text), then the text; both go through the same effect pipeline,
     # only the drawn shape differs.
-    if content.background:
+    if content.background and _background_as_element(content.background):
+        _paint_background_elements(canvas, content, layout, font_px, box_w, box_h, scene_h, elapsed)
+    elif content.background:
         _paint_styled(
             content.background.style,
             _draw_paths(
@@ -1045,21 +1305,12 @@ def _rasterize_title(
     # neighbours (what a highlighted word wants). Outside karaoke `span` is None and the first pass takes
     # every glyph.
     span = _active_span(content, t)
-    _paint_styled(
-        content.style,
-        _text_draw(canvas, layout, content, elapsed, lambda i: not _in_span(span, i)),
-        box_w,
-        box_h,
-        scene_h,
-    )
+    leading = LINE_HEIGHT * font_px
+    _paint_text(canvas, layout, content, content.style, elapsed,
+                lambda i: not _in_span(span, i), box_w, box_h, scene_h, leading)
     if span:
-        _paint_styled(
-            content.active_style,
-            _text_draw(canvas, layout, content, elapsed, lambda i: _in_span(span, i)),
-            box_w,
-            box_h,
-            scene_h,
-        )
+        _paint_text(canvas, layout, content, content.active_style, elapsed,
+                    lambda i: _in_span(span, i), box_w, box_h, scene_h, leading)
 
     if content.caret:
         # AFTER the text, hence on top: a cursor sits above what it writes, and a full block must be able to

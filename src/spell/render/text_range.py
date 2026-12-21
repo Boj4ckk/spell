@@ -23,7 +23,7 @@ from spell.scene import (
     TextAnimator,
     Transform,
 )
-from spell.scene.anim import NEUTRAL
+from spell.scene.anim import CLIP_NEUTRAL, NEUTRAL
 
 
 def _line_spans(text: str) -> list[tuple[int, int]]:
@@ -174,13 +174,20 @@ def unit_transform(values: dict[str, float], weight: float) -> Transform:
 
     with `base` the property's REST value (`NEUTRAL`). Weight 0 gives the rest
     `Transform`, 1 the full animated value, 0.5 half way (so it is never a boolean).
-    Anchors are absent: the unit's pivot is its ink, known only to the rasterizer.
+    Anchors are taken as given (the rasterizer reads them for box pivots only). A clip
+    starts from the unit's whole box, and weight 0 leaves the unit unclipped.
     """
     tf = Transform()
     for prop, animated in values.items():
         base = NEUTRAL.get(prop)
         if base is not None:
             setattr(tf, prop, base + (animated - base) * weight)
+        elif prop in CLIP_NEUTRAL:
+            if weight > 0:
+                box = CLIP_NEUTRAL[prop]
+                setattr(tf, prop, box + (animated - box) * weight)
+        elif prop in ("anchor_x", "anchor_y"):
+            setattr(tf, prop, animated)
     return tf
 
 

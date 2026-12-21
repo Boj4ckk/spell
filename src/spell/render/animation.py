@@ -42,6 +42,8 @@ def apply_tracks(base: Transform, animation, t: float) -> Transform:
     for prop, track in animation.tracks.items():
         if track:
             setattr(out, prop, _value_at(track, t))
+    if animation.shadow_color is not None:
+        out.shadow_color = animation.shadow_color
     return out
 
 

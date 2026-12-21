@@ -4,6 +4,7 @@ from typing import Iterator, Optional
 import skia
 
 from spell.io.decoder import close_all
+from spell.render import effects
 from spell.render.animation import transform_at
 from spell.render.cache import rasterize_cached
 from spell.render.color_key import color_filter
@@ -150,6 +151,35 @@ def _draw_raster(
     )
 
 
+def _filtered(
+    canvas: skia.Canvas, layer: Layer, transform: Transform,
+    scene_w: float, scene_h: float, body, bounds: Optional[skia.Rect] = None,
+) -> None:
+    """Draw `body(paint)` as the filtered, clipped, transformed element the layer is.
+
+    Opacity and blend apply to the FILTERED result, the colour key to the source: CSS order.
+    `bounds` is what `body` draws, when known: the filter then works on that, not on the frame.
+    """
+    pos_x, pos_y = layer.x / 100 * scene_w, layer.y / 100 * scene_h
+    box_w = round(layer.width / 100 * scene_w)
+    box_h = round(layer.height / 100 * scene_h)
+    canvas.save()
+    _push_transform(canvas, transform, pos_x, pos_y, box_w, box_h)
+    if transform.opacity < 1.0 or layer.blend != 'normal':
+        canvas.saveLayer(None, skia.Paint(
+            Alphaf=max(0.0, transform.opacity),
+            BlendMode=BLEND_MODES.get(layer.blend, skia.BlendMode.kSrcOver),
+        ))
+    key = None if layer.color_key is None else skia.Paint(ColorFilter=color_filter(layer.color_key))
+    clips = effects.clips_of(transform, skia.Rect.MakeXYWH(pos_x, pos_y, box_w, box_h))
+    with effects.element(canvas, effects.filter_of(transform), clips, bounds=bounds):
+        body(key)
+    # Back to the caller's state: the layer above and the matrix.
+    if transform.opacity < 1.0 or layer.blend != 'normal':
+        canvas.restore()
+    canvas.restore()
+
+
 def blank_surface(scene: Scene) -> skia.Surface:
     """Return the output surface, cleared to black: the backdrop to composite onto."""
     surface = skia.Surface(scene.width, scene.height)
@@ -178,6 +208,14 @@ def _place(
     pos_x = layer.x / 100 * scene_w
     pos_y = layer.y / 100 * scene_h
     transform = transform_at(layer, t)
+    if effects.is_active(transform):
+        _filtered(canvas, layer, transform, scene_w, scene_h,
+                  lambda paint: _draw_raster(canvas, raster, pos_x, pos_y, paint),
+                  skia.Rect.MakeXYWH(
+                      pos_x - raster.anchor_x / raster.scale, pos_y - raster.anchor_y / raster.scale,
+                      raster.image.width() / raster.scale, raster.image.height() / raster.scale,
+                  ))
+        return
     # Opacity, blend and colour key are not geometry: they go through the paint, not the matrix. No paint
     # when the layer is opaque and neutral, keeping the original path unchanged.
     paint = _layer_paint(layer, transform.opacity)
@@ -233,6 +271,16 @@ def _draw_group(
     if depth > MAX_GROUP_DEPTH:
         raise ValueError(f"groups nested too deeply (> {MAX_GROUP_DEPTH})")
     transform = transform_at(layer, t)
+    if effects.is_active(transform):
+        def children(key: Optional[skia.Paint]) -> None:
+            if key is not None:
+                canvas.saveLayer(None, key)
+            _draw_children(canvas, layer, scene_w, scene_h, t, depth)
+            if key is not None:
+                canvas.restore()
+
+        _filtered(canvas, layer, transform, scene_w, scene_h, children)
+        return
     if _is_identity(transform) and transform.opacity >= 1.0 and _is_neutral(layer):
         _draw_children(canvas, layer, scene_w, scene_h, t, depth)
         return

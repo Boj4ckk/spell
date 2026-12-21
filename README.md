@@ -95,6 +95,10 @@ expects in its docstring.
 | `TitleContent.font_size` (the `size` of `title`) | percent of the scene HEIGHT |
 | `Stroke.width`, `Glow.blur`, `Glow.spread`, `Shadow.*` | percent of the scene HEIGHT |
 | `Transform.dx`, `Transform.dy` | PIXELS |
+| `Transform.blur`, `.shadow_x`, `.shadow_y`, `.shadow_blur` | PIXELS (`blur` and `shadow_blur` are standard deviations) |
+| `Transform.hue_rotate` | degrees |
+| `Transform.clip_circle`, `.clip_x0` to `.clip_y3` | fraction of the element box, as CSS `circle()` and `polygon()` |
+| `TextAnimator.stagger` | seconds, signed |
 | `Layer.start`, `Layer.end`, `Keyframe.time` | seconds (`time` is relative to the layer's `start`) |
 
 The `box=(width, height)` argument of `shake` and `shake_zoom` is the one place
