@@ -20,10 +20,11 @@ from __future__ import annotations
 
 import os
 from collections import OrderedDict
-from dataclasses import fields, is_dataclass
 from typing import Dict, Optional, Tuple
 
 from spell.io.decoder import image_decoder
+from spell.render.animation import reading
+from spell.render.freeze import freeze as _freeze
 from spell.render.rasterizer import (
     _active_span,
     _caret_state,
@@ -55,26 +56,6 @@ BYTES_PER_PIXEL = 4
 def _image_bytes(image) -> int:
     """Return an image's memory weight in bytes, which is what eviction counts."""
     return image.width() * image.height() * BYTES_PER_PIXEL
-
-
-def _freeze(value):
-    """Return a HASHABLE projection of a model value, without modifying it.
-
-    Dataclasses here are MUTABLE (not hashable; `frozen=True` would forbid the front
-    end from setting them): each becomes a (type name, fields) tuple, structure AND
-    values, never identity; lists, tuples, dicts likewise. A `Style` decides colours,
-    so it MUST enter the key.
-    """
-    if is_dataclass(value) and not isinstance(value, type):
-        return (type(value).__name__, tuple(
-            (field.name, _freeze(getattr(value, field.name)))
-            for field in fields(value)
-        ))
-    if isinstance(value, dict):
-        return ("dict", tuple((dict_key, _freeze(dict_value)) for dict_key, dict_value in sorted(value.items())))
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze(item) for item in value)
-    return value
 
 
 def _geometry(scene_w: float, scene_h: float, scale: float, layer: Layer) -> tuple:
@@ -276,6 +257,7 @@ def cache() -> RasterCache:
     return _CACHE
 
 
+@reading()
 def rasterize_cached(
     layer: Layer, scene_w: int, scene_h: int, t: float = 0.0, scale: float = 1.0
 ) -> Raster:

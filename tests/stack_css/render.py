@@ -25,8 +25,9 @@ def content(case: Case) -> StackedTitleContent:
     animators = []
     if case.unit:
         level, values, _ = case.unit
-        tracks = {name: [Keyframe(0.0, value)] for name, value in values.items()}
-        animators = [TextAnimator(RangeSelector(unit=UNITS[level]), tracks=tracks, box="box")]
+        for one in values if isinstance(values, list) else [values]:
+            tracks = {name: [Keyframe(0.0, value)] for name, value in one.items()}
+            animators.append(TextAnimator(RangeSelector(unit=UNITS[level]), tracks=tracks, box="box"))
     if case.mix:
         animators.append(TextAnimator(RangeSelector(unit="line"), tracks={"color_mix": [Keyframe(0.0, case.mix)]}))
     return StackedTitleContent(case.lines, case.size_px / HEIGHT * 100, animators=animators)

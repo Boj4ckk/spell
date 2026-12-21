@@ -17,7 +17,7 @@ import skia
 from spell.contracts import typography as title_contract
 from spell.io.decoder import image_decoder, video_decoder
 from spell.render import effects, text_range
-from spell.render.animation import apply_tracks
+from spell.render.animation import apply_tracks, read, reading
 from spell.render.easing import ease_range
 from spell.scene import (
     Animation,
@@ -387,17 +387,50 @@ def _units_of(animator, text: str, glyphs, elapsed: float, cells: Optional[dict]
     return units, indices
 
 
-def _motion(key, assigns) -> tuple[skia.Matrix, float]:
-    """Return a glyph's matrix and opacity, composed over its unit for EACH animator.
+_LEVELS = {"char": "letter", "char_no_space": "letter", "word": "word", "line": "line"}
+
+
+def _levels(animators) -> list[list[int]]:
+    """Return the indices of the animators, those sharing a box together, in order of first appearance.
+
+    Animators with `box='box'` on the same level animate one element; an 'ink' pivot stays on its own.
+    """
+    groups: dict = {}
+    for i, animator in enumerate(animators):
+        key = _LEVELS[animator.selector.unit] if animator.box == "box" else i
+        groups.setdefault(key, []).append(i)
+    return list(groups.values())
+
+
+def _unit_elements(key, assigns, animators) -> list[tuple]:
+    """Return `(transform, pivot, box, first source index, parts)` for each element holding a glyph.
+
+    `key` is the glyph's unit index per animator (None = outside its selector), `parts` the unit
+    transforms of the element: several are composed into `transform`, about one pivot.
+    """
+    elements = []
+    for group in _levels(animators):
+        found = [(animators[i], assigns[i][0][key[i]]) for i in group if key[i] is not None]
+        if not found:
+            continue
+        _, (_, pivot, transform, box, first) = found[0]
+        parts = [unit[2] for _, unit in found]
+        if len(found) > 1:
+            transform = text_range.compose([(unit[2], animator.tracks) for animator, unit in found])
+            pivot = (box.left() + transform.anchor_x * box.width(),
+                     box.top() + transform.anchor_y * box.height())
+        elements.append((transform, pivot, box, first, parts))
+    return elements
+
+
+def _motion(key, assigns, animators) -> tuple[skia.Matrix, float]:
+    """Return a glyph's matrix and opacity, composed over its ELEMENTS (`_unit_elements`).
 
     `key` is the tuple of unit indices (None = outside every selector, at rest).
-    Matrices compose in animator order, each around ITS pivot; opacities MULTIPLY.
+    Matrices compose in order, each around ITS pivot; opacities MULTIPLY.
     """
     matrix, opacity = skia.Matrix(), 1.0
-    for index, (units, _) in zip(key, assigns):
-        if index is None:
-            continue
-        _, pivot, transform, _, _ = units[index]
+    for transform, pivot, *_ in _unit_elements(key, assigns, animators):
         matrix = _compose(_unit_matrix(transform, pivot), matrix)
         opacity *= transform.opacity
     return matrix, opacity
@@ -419,7 +452,7 @@ def _draw_units(
     groups: dict[tuple, list] = {}
     for index, glyph in enumerate(glyphs):
         groups.setdefault(tuple(a[1][index] for a in assigns), []).append(glyph)
-    drawn = [(_motion(key, assigns), _blob(mem)) for key, mem in groups.items()]
+    drawn = [(_motion(key, assigns, content.animators), _blob(mem)) for key, mem in groups.items()]
 
     def draw(paint: skia.Paint, dx: float = 0.0, dy: float = 0.0) -> None:
         alpha = paint.getAlphaf()
@@ -505,17 +538,14 @@ def _paint_elements(
         groups.setdefault(tuple(a[1][index] for a in assigns), []).append(glyph)
 
     for key, members in groups.items():
-        matrix, opacity = _motion(key, assigns)
+        matrix, opacity = _motion(key, assigns, content.animators)
         kept = [glyph for glyph in members if keep(glyph[0])]
         if opacity <= 0 or not kept:
             continue
         image_filter, clips, boxes, mix = None, [], [], 0.0
-        for index, (units, _) in zip(key, assigns):
-            if index is None:
-                continue
-            _, _, transform, box, first = units[index]
+        for transform, _, box, first, parts in _unit_elements(key, assigns, content.animators):
             image_filter = effects.filter_of(transform, image_filter)
-            clips += effects.clips_of(transform, box)
+            clips += effects.clips_of(parts[0], box) if len(parts) == 1 else effects.smallest_clip(parts, box)
             mix = max(mix, transform.color_mix)
             # A unit wider than the group (a word under a letter animator) paints its box once,
             # with the group holding its first character.
@@ -863,34 +893,40 @@ def _units_bound(
                 rect.join(units[unit][3])
         rect = _styled_bound(content.style, rect, box_w, box_h, scene_h)
         scale = 1.0
-        for animator, (units, indices) in zip(content.animators, assigns):
-            unit = indices[index]
-            if unit is None:
-                continue
-            _, (px, py), _, box, _ = units[unit]
-            pivots = [(px, py)]
-            if animator.box == "box":
+        for group in _levels(content.animators):
+            animators, pivots = [], []
+            for i in group:
+                animator, (units, indices) = content.animators[i], assigns[i]
+                if indices[index] is None:
+                    continue
+                _, (px, py), _, box, _ = units[indices[index]]
+                animators.append(animator)
+                if animator.box != "box":
+                    pivots.append((px, py))
+                    continue
                 xs, ys = (
                     _track_range(animator.tracks[name]) if animator.tracks.get(name) else (0.5, 0.5)
                     for name in ("anchor_x", "anchor_y")
                 )
-                pivots = [(box.left() + x * box.width(), box.top() + y * box.height()) for x in xs for y in ys]
-            rect = _pivot_bound(rect, pivots, animator)
-            scale *= max(_scale_extreme([animator], "scale_x"), _scale_extreme([animator], "scale_y"))
+                pivots += [(box.left() + x * box.width(), box.top() + y * box.height()) for x in xs for y in ys]
+            if not animators:
+                continue
+            rect = _pivot_bound(rect, pivots, animators)
+            scale *= max(_scale_extreme(animators, "scale_x"), _scale_extreme(animators, "scale_y"))
         margin = effects.reach(content.animators, _track_range) * scale + 1
         total.join(_grow(rect, margin, margin))
     return total
 
 
 def _pivot_bound(
-    rect: skia.Rect, pivots: list[tuple[float, float]], animator: TextAnimator | Animation,
+    rect: skia.Rect, pivots: list[tuple[float, float]], animators: Sequence[TextAnimator | Animation],
 ) -> skia.Rect:
-    """Return `rect` widened by the animator's excursion about any of the `pivots`."""
+    """Return `rect` widened by the excursion of the animators, composed, about any of the `pivots`."""
     moved = skia.Rect(rect.left(), rect.top(), rect.right(), rect.bottom())
     for px, py in pivots:
         hw = max(px - rect.left(), rect.right() - px)
         hh = max(py - rect.top(), rect.bottom() - py)
-        moved.join(_anim_bound(skia.Rect.MakeLTRB(px - hw, py - hh, px + hw, py + hh), [animator]))
+        moved.join(_anim_bound(skia.Rect.MakeLTRB(px - hw, py - hh, px + hw, py + hh), animators))
     return moved
 
 
@@ -919,7 +955,7 @@ def _anchored_excursion(shape: skia.Rect, background: Background) -> skia.Rect:
         for x in _track_range(tracks["anchor_x"])
         for y in _track_range(tracks["anchor_y"])
     ]
-    return _pivot_bound(shape, pivots, Animation(tracks))
+    return _pivot_bound(shape, pivots, [Animation(tracks)])
 
 
 def _background_reach(shape: skia.Rect, background: Background) -> skia.Rect:
@@ -962,7 +998,13 @@ def _track_range(track: list[Keyframe]) -> tuple[float, float]:
     leaves [0, 1], so a segment's interval comes from `ease_range`, not from keyframe
     values alone. Outside the range the value is held, which extreme keyframes cover.
     """
-    keyframes = sorted(track, key=lambda k: k.time)
+    found = read(track)
+    if "range" not in found.derived:
+        found.derived["range"] = _keys_range(found.keys)
+    return found.derived["range"]
+
+
+def _keys_range(keyframes: list[Keyframe]) -> tuple[float, float]:
     low = high = keyframes[0].value
     for left, right in zip(keyframes, keyframes[1:]):
         low = min(low, left.value, right.value)
@@ -973,6 +1015,15 @@ def _track_range(track: list[Keyframe]) -> tuple[float, float]:
             value = left.value + (right.value - left.value) * fraction
             low, high = min(low, value), max(high, value)
     return low, high
+
+
+def _nonzero_range(track: list[Keyframe]) -> list[float]:
+    """Return the smallest and largest non-zero magnitude of the keyframes, none if all are zero."""
+    found = read(track)
+    if "nonzero" not in found.derived:
+        sizes = [abs(key.value) for key in found.keys if key.value]
+        found.derived["nonzero"] = [min(sizes), max(sizes)] if sizes else []
+    return found.derived["nonzero"]
 
 
 def _span(animators: Sequence[TextAnimator | Animation], prop: str) -> tuple[float, float]:
@@ -1054,11 +1105,13 @@ def _tilt_growth(animators: Sequence[TextAnimator | Animation], hw: float, hh: f
     result is the worst excess over `hw`/`hh`, on any side. Without a `perspective`
     track a tilt on one axis only foreshortens, but tilts on both axes shear.
     """
+    if not any(a.tracks.get("rotate_x") or a.tracks.get("rotate_y") for a in animators):
+        return 0.0, 0.0
     distances = [
-        abs(key.value)
+        distance
         for animator in animators
-        for key in animator.tracks.get("perspective", [])
-        if key.value
+        if animator.tracks.get("perspective")
+        for distance in _nonzero_range(animator.tracks["perspective"])
     ] or [0.0]
     growth_x = growth_y = 0.0
     corners = ((-hw, -hh), (hw, -hh), (-hw, hh), (hw, hh))
@@ -1683,6 +1736,7 @@ def _rasterize_image(
     return _fit_image(image, region, content.fit, content.shape, box_w, box_h)
 
 
+@reading()
 def rasterize(
     layer: Layer, scene_w: int, scene_h: int, t: float = 0.0, scale: float = 1.0
 ) -> Raster:

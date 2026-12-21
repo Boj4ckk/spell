@@ -101,6 +101,20 @@ def clips_of(transform: Transform, box: skia.Rect) -> list[skia.Path]:
     return paths
 
 
+def smallest_clip(transforms: Iterable[Transform], box: skia.Rect) -> list[skia.Path]:
+    """Return the clip of smallest area among those of `transforms`, as CSS holds ONE `clip-path`."""
+    paths = [path for transform in transforms for path in clips_of(transform, box)]
+    return [min(paths, key=_area)] if paths else []
+
+
+def _area(path: skia.Path) -> float:
+    """Return the area of a path of `clips_of`: a circle or a polygon."""
+    if path.isOval():
+        return math.pi * path.getBounds().width() * path.getBounds().height() / 4
+    points = [path.getPoint(i) for i in range(path.countPoints())]
+    return abs(sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(points, points[1:] + points[:1]))) / 2
+
+
 def is_active(transform: Transform) -> bool:
     """Return True when `transform` filters or clips."""
     return (

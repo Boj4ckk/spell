@@ -285,6 +285,18 @@ CASES: dict = {
         unit=("line", {"rotation": 8, "dx": 12, "opacity": .7},
               "transform:translate(12px,0) rotate(8deg);opacity:.7"),
     ),
+    # Three animators on the same letters: ONE transform, ONE filter, composed per property as CSS would be.
+    "unit_composed": Case(
+        [line("Mossy Tram", [GlyphLayer(fills=["#f4f1e8"])])], size_px=64,
+        unit=("letter", [
+            {"rotation": 14, "scale_x": 1.3, "dx": 7, "opacity": .8, "hue_rotate": 90,
+             "shadow_x": 6, "shadow_y": 6, "shadow_opacity": .4},
+            {"rotation": 10, "scale_x": .8, "dy": 6, "brightness": .9, "skew_x": -8,
+             "shadow_x": -7, "shadow_y": 5, "shadow_opacity": 1},
+            {"skew_x": -6, "scale_y": 1.2, "opacity": .9, "blur": .6, "brightness": .9},
+        ], "transform:translate(7px,6px) rotate(24deg) skewX(-14deg) scale(1.04,1.2);opacity:.72;"
+           "filter:blur(.6px) hue-rotate(90deg) brightness(.81) drop-shadow(-7px 5px 0 #000)"),
+    ),
     "color_mix": Case([line(
         layers=[GlyphLayer(fills=[LinearGradient(g("#ffffff", "#e04050"))], filters=[DropShadow(.06, .06, 0, "#e04050")])],
         alt_layers=[GlyphLayer(fills=[LinearGradient(g("#ffffff", "#2080e0"))], filters=[DropShadow(.06, .06, 0, "#2080e0")])],

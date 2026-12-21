@@ -125,6 +125,21 @@ class Keyframe:
     value: float
     easing: Easing = 'linear'
 
+    def __setattr__(self, name, value):
+        # What was derived from a track is read once: editing a built keyframe must expire it.
+        if name in self.__dict__:
+            global _edits
+            _edits += 1
+        super().__setattr__(name, value)
+
+
+_edits = 0
+
+
+def keyframe_edits() -> int:
+    """Return how many times a keyframe already built has been modified."""
+    return _edits
+
 
 @dataclass
 class Animation:
@@ -172,9 +187,15 @@ class TextAnimator:
     """Animated properties times a range selector: the text animator.
 
     Tracks are keyed by `Property` like `Animation`, using the same keyframes and
-    clock. The value applies IN PROPORTION to the selector's weight (anchors excepted);
-    several animators on one title compose independently: transforms in animator order,
-    filters chained, clips intersected, the largest `color_mix` and `box_opacity`.
+    clock. The value applies IN PROPORTION to the selector's weight (anchors excepted).
+
+    Several animators with `box='box'` on the same unit level ('char' and 'char_no_space' are
+    one) animate ONE element and are composed per property: `scale_*`, `opacity`, `brightness`
+    and `saturate` multiply; offsets, angles, `perspective`, `blur` and `hue_rotate` add; the
+    most opaque shadow is kept whole (the later on a tie); the smallest clip wins; the last
+    anchor set wins; `color_mix` and `box_opacity` take the largest. Then ONE transform, ONE
+    filter, ONE clip. Otherwise (other levels, or `box='ink'`) they stack: transforms in
+    animator order, filters chained, clips intersected.
     """
     selector: RangeSelector
     tracks: dict[Property, list[Keyframe]] = field(default_factory=dict)

@@ -15,6 +15,7 @@ Skia nor layout; each unit's pivot (its OWN ink) lives in the rasterizer.
 import math
 import re
 from bisect import bisect_right
+from collections.abc import Container
 
 from spell.render.animation import _value_at
 from spell.scene import (
@@ -189,6 +190,39 @@ def unit_transform(values: dict[str, float], weight: float) -> Transform:
         elif prop in ("anchor_x", "anchor_y"):
             setattr(tf, prop, animated)
     return tf
+
+
+# Composition of several animators on one unit, per property as on a layer.
+_PRODUCTS = ("scale_x", "scale_y", "opacity", "brightness", "saturate")
+_SUMS = ("dx", "dy", "rotation", "skew_x", "skew_y", "rotate_x", "rotate_y", "perspective", "blur", "hue_rotate")
+# A negative amount, which an overshooting curve produces, counts as 0: two of them must not turn positive.
+_AMOUNTS = ("opacity", "brightness", "saturate")
+_SHADOW = ("shadow_x", "shadow_y", "shadow_blur", "shadow_opacity", "shadow_color")
+
+
+def compose(parts: list[tuple[Transform, Container[str]]]) -> Transform:
+    """Return the ONE `Transform` of a unit carried by several animators, in animator order.
+
+    Each part is `(unit transform, names of the anchor tracks its animator sets)`. The most
+    opaque shadow is kept whole (the later one on a tie), the last anchor set wins per axis.
+    Clips are not composed here: the smallest one wins, which needs the box (`effects.smallest_clip`).
+    """
+    out = Transform()
+    for transform, anchored in parts:
+        for name in _SUMS:
+            setattr(out, name, getattr(out, name) + getattr(transform, name))
+        for name in _PRODUCTS:
+            value = getattr(transform, name)
+            setattr(out, name, getattr(out, name) * (max(0.0, value) if name in _AMOUNTS else value))
+        for name in ("anchor_x", "anchor_y"):
+            if name in anchored:
+                setattr(out, name, getattr(transform, name))
+        out.color_mix = max(out.color_mix, transform.color_mix)
+        out.box_opacity = max(out.box_opacity, transform.box_opacity)
+        if transform.shadow_opacity > 0 and transform.shadow_opacity >= out.shadow_opacity:
+            for name in _SHADOW:
+                setattr(out, name, getattr(transform, name))
+    return out
 
 
 # ── the boundary where a caret sits ──

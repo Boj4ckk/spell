@@ -6,6 +6,7 @@ size. Coordinates are pixels, the origin at the top left of the layer box.
 """
 
 import math
+from collections import OrderedDict
 from dataclasses import dataclass, field, fields, is_dataclass
 from functools import lru_cache
 from typing import Callable, List, Optional
@@ -16,7 +17,8 @@ import skia
 
 from spell.render import effects, text_range
 from spell.render.animation import apply_tracks
-from spell.render.rasterizer import _background_matrix, _compose, _unit_matrix
+from spell.render.freeze import Hashed, freeze
+from spell.render.rasterizer import _background_matrix, _unit_matrix
 from spell.scene import Raster, Transform
 from spell.scene import stack as model
 from spell.text.fonts import base_font, font_for
@@ -262,7 +264,8 @@ class Letter:
     last_word: bool
     box: skia.Rect
     advance: float
-    blob: Optional[skia.TextBlob]
+    # `(baseline on a whole pixel, baseline free)`; the second one is for pictures that are resampled.
+    blobs: Optional[tuple]
     ink: skia.Rect
 
 
@@ -284,7 +287,7 @@ def _pixels(insets: model.Insets, px: float) -> model.Insets:
 
 @lru_cache(maxsize=8192)
 def _shaped(font_id: str, px: float, grapheme: str, spacing: float):
-    """Return `(advance, blob, ink)` of one grapheme shaped alone, at pen position 0."""
+    """Return `(advance, blobs, ink)` of one grapheme shaped alone, at pen position 0."""
     run = shape(Run(font_for(ord(grapheme[0]), font_id, px), grapheme, letter_spacing=spacing))
     if grapheme.isspace() or not run.glyphs:
         return run.width, None, skia.Rect.MakeEmpty()
@@ -293,12 +296,17 @@ def _shaped(font_id: str, px: float, grapheme: str, spacing: float):
     font.setHinting(skia.FontHinting.kSlight)
     font.setSubpixel(True)
     positions = [skia.Point(x, y) for x, y in zip(run.positions, run.offsets_y)]
-    builder = skia.TextBlobBuilder()
-    builder.allocRunPos(font, run.glyphs, positions)
     ink = skia.Rect.MakeEmpty()
     for bounds, at in zip(font.getBounds(run.glyphs), positions):
         ink.join(bounds.makeOffset(at.x(), at.y()))
-    return run.width, builder.make(), ink
+    blobs = []
+    # Snapped to the pixel as Chromium draws it; free for a picture painted larger than it is shown.
+    for snap in (True, False):
+        font.setBaselineSnap(snap)
+        builder = skia.TextBlobBuilder()
+        builder.allocRunPos(font, run.glyphs, positions)
+        blobs.append(builder.make())
+    return run.width, tuple(blobs), ink
 
 
 def stack_layout(content: model.StackedTitleContent, box_w: float, box_h: float, scene_h: float) -> List[LineBox]:
@@ -324,10 +332,10 @@ def stack_layout(content: model.StackedTitleContent, box_w: float, box_h: float,
                 x += _shaped(line.font_id, px, " ", line.letter_spacing)[0]
                 index += 1
             for grapheme in regex.findall(r"\X", word):
-                advance, blob, ink = _shaped(line.font_id, px, grapheme, line.letter_spacing)
+                advance, blobs, ink = _shaped(line.font_id, px, grapheme, line.letter_spacing)
                 width = advance + lm.left + lp.left + lp.right + lm.right
                 box = skia.Rect.MakeXYWH(x, 0, width, leading + over + under)
-                letters.append(Letter(grapheme, index, w == len(words) - 1, box, advance, blob, ink))
+                letters.append(Letter(grapheme, index, w == len(words) - 1, box, advance, blobs, ink))
                 x += width
                 index += len(grapheme)
         width = x + pad.right
@@ -434,7 +442,7 @@ def _glyph_node(layer: model.GlyphLayer, line: model.TitleLine, box: LineBox, le
     )
     # Chromium draws the baseline on a whole pixel.
     x, y = left + pad.left, _snap(top + pad.top + box.rise)
-    outline, blob = layer.outline, letter.blob
+    outline, blobs = layer.outline, letter.blobs
     width = _length(outline.width, 0, px) if outline else 0.0
     ink = letter.ink.makeOffset(x, y)
     # A miter join reaches twice the stroke width at most.
@@ -472,7 +480,7 @@ def _glyph_node(layer: model.GlyphLayer, line: model.TitleLine, box: LineBox, le
 
     def draw(canvas: skia.Canvas) -> None:
         for paint, dx, dy in passes:
-            canvas.drawTextBlob(blob, x + dx, y + dy, paint)
+            canvas.drawTextBlob(blobs[_free_baseline], x + dx, y + dy, paint)
 
     return _Node(
         draw=draw, rect=bounds, z=layer.z, alpha=layer.opacity,
@@ -717,6 +725,8 @@ _PAINT_TRACKS = {"color_mix", "box_opacity", "anchor_x", "anchor_y"}
 class _Unit:
     span: tuple
     transform: Transform
+    # The anchor tracks its animator sets.
+    anchored: tuple = ()
 
 
 def _units(content: model.StackedTitleContent, elapsed: float) -> list:
@@ -725,12 +735,13 @@ def _units(content: model.StackedTitleContent, elapsed: float) -> list:
     out = []
     for animator in content.animators:
         units = []
+        anchored = tuple(name for name in ("anchor_x", "anchor_y") if animator.tracks.get(name))
         for i, (span, weight) in enumerate(text_range.unit_weights(text, animator, elapsed)):
             values = text_range.animated_values(animator, elapsed - i * animator.stagger)
             transform = text_range.unit_transform(values, weight)
             if animator.shadow_color is not None:
                 transform.shadow_color = animator.shadow_color
-            units.append(_Unit(span, transform))
+            units.append(_Unit(span, transform, anchored))
         element = any(track and name not in _PAINT_TRACKS for name, track in animator.tracks.items())
         out.append((_LEVELS[animator.selector.unit], element, units))
     return out
@@ -746,28 +757,33 @@ def _animated(items: list, assigns: list, level: str, index: int, box: skia.Rect
     An animated unit is an element of its own: its negative `z` layers stay inside it. The box of
     `box_opacity` goes under the unit's first letter.
     """
-    matrix, filtered, clips, alpha, element, backing = None, None, [], 1.0, False, 0.0
+    parts, element = [], False
     for kind, is_element, units in assigns:
         unit = _unit_at(units, index) if kind == level else None
-        if unit is None:
-            continue
-        transform = unit.transform
-        backing = max(backing, transform.box_opacity)
-        if not is_element:
-            continue
-        element = True
-        pivot = (box.left() + transform.anchor_x * box.width(), box.top() + transform.anchor_y * box.height())
-        move = _unit_matrix(transform, pivot)
-        matrix = move if matrix is None else _compose(move, matrix)
-        filtered = effects.filter_of(transform, filtered)
-        clips += effects.clips_of(transform, box)
-        alpha *= max(0.0, transform.opacity)
+        if unit is not None:
+            parts.append(unit)
+            element = element or is_element
+    backing = max((unit.transform.box_opacity for unit in parts), default=0.0)
     if backing > 0 and color is not None:
         paint = skia.Paint(AntiAlias=True, Color=_argb(color, min(1.0, backing)))
         items = [_Node(draw=lambda canvas: canvas.drawRect(box, paint), rect=box), *items]
     if not element:
         return items
-    return [_Node(children=_stacked(items), matrix=matrix, image_filter=filtered, clips=clips, alpha=alpha)]
+    transforms = [unit.transform for unit in parts]
+    if len(parts) == 1:
+        transform, clips = transforms[0], effects.clips_of(transforms[0], box)
+    else:
+        transform = text_range.compose([(unit.transform, unit.anchored) for unit in parts])
+        clips = effects.smallest_clip(transforms, box)
+    pivot = (box.left() + transform.anchor_x * box.width(), box.top() + transform.anchor_y * box.height())
+    return [_Node(
+        children=_stacked(items), matrix=_unit_matrix(transform, pivot), image_filter=effects.filter_of(transform),
+        clips=clips, alpha=max(0.0, transform.opacity),
+    )]
+
+
+def _xywh(rect: skia.Rect) -> tuple:
+    return rect.x(), rect.y(), rect.width(), rect.height()
 
 
 def _color_mix(assigns: list, index: int) -> float:
@@ -793,10 +809,152 @@ def animated_state(content: model.StackedTitleContent, elapsed: float) -> tuple:
 # ── title ──
 
 
+# ── letter pictures ──
+# A letter carried by animated units usually only moves, turns, grows or fades: its layers are painted
+# once per state and the picture is placed, instead of 25 passes of glyphs at every frame.
+
+# Memory the pictures may hold; 0 paints every letter as vectors.
+SPRITE_BYTES = 64 * 1024 * 1024
+# Density steps of a picture per pixel: a growing letter is painted again at each, never enlarged.
+_DENSITY_STEP = 0.25
+_MAX_DENSITY = 8.0
+_MAX_PLACES = 4096
+
+
+class _Sprites:
+    """LRU of letter pictures, bounded in bytes by `SPRITE_BYTES`."""
+
+    def __init__(self) -> None:
+        self.entries: OrderedDict = OrderedDict()
+        self.nbytes = 0
+        # Where the pictures of a letter lie, `{z: rect}`: known without building its layers again.
+        self.places: dict = {}
+        # Pictures painted since the last `clear`.
+        self.painted = 0
+
+    def get(self, key: tuple) -> Optional[skia.Image]:
+        image = self.entries.get(key)
+        if image is not None:
+            self.entries.move_to_end(key)
+        return image
+
+    def put(self, key: tuple, image: skia.Image) -> None:
+        self.entries[key] = image
+        self.nbytes += image.width() * image.height() * 4
+        self.painted += 1
+        while self.nbytes > SPRITE_BYTES:
+            _, old = self.entries.popitem(last=False)
+            self.nbytes -= old.width() * old.height() * 4
+
+    def clear(self) -> None:
+        self.entries.clear()
+        self.places.clear()
+        self.nbytes = self.painted = 0
+
+
+_SPRITES = _Sprites()
+# 1 while painting a picture that will be resampled: a baseline snapped in ITS pixels would be off by
+# up to half of one once placed.
+_free_baseline = 0
+
+
+def sprites() -> _Sprites:
+    return _SPRITES
+
+
+def _density(matrix: skia.Matrix, rect: skia.Rect) -> float:
+    """Return the pixels of picture per local unit that `matrix` needs over `rect`, rounded up to a step."""
+    corners = matrix.mapPoints([
+        skia.Point(rect.left(), rect.top()), skia.Point(rect.right(), rect.top()),
+        skia.Point(rect.right(), rect.bottom()), skia.Point(rect.left(), rect.bottom()),
+    ])
+    lengths = (rect.width(), rect.height()) * 2
+    stretch = max(
+        math.hypot(b.x() - a.x(), b.y() - a.y()) / length
+        for a, b, length in zip(corners, corners[1:] + corners[:1], lengths)
+    )
+    return min(_MAX_DENSITY, max(1, math.ceil(stretch / _DENSITY_STEP - 1e-3)) * _DENSITY_STEP)
+
+
+def _letter_nodes(key: tuple, build: Callable) -> list:
+    """Return one element per `z` of the letter `key`, drawing its layers through their picture.
+
+    `build` returns the layers' nodes; it runs only when a picture or their place is unknown.
+    """
+    built: list = []
+
+    def layers() -> list:
+        if not built:
+            built.extend(build())
+        return built
+
+    places = _SPRITES.places.get(key)
+    if places is None:
+        places = {}
+        for node in layers():
+            places.setdefault(node.z, skia.Rect.MakeEmpty()).join(node.measure())
+        if len(_SPRITES.places) >= _MAX_PLACES:
+            _SPRITES.places.clear()
+        _SPRITES.places[key] = places
+    return [_sprite_node(layers, places[z], z, (*key, z)) for z in sorted(places)]
+
+
+def _sprite_node(layers: Callable, around: skia.Rect, z: int, key: tuple) -> _Node:
+    """Return one element drawing the layers at `z`, which lie within `around`, through their picture."""
+    if around.isEmpty():
+        return _Node(z=z)
+    bounds = skia.Rect.MakeLTRB(
+        math.floor(around.left()) - 1, math.floor(around.top()) - 1,
+        math.ceil(around.right()) + 1, math.ceil(around.bottom()) + 1,
+    )
+
+    def painted() -> list:
+        nodes = [node for node in layers() if node.z == z]
+        for node in nodes:
+            node.measure()
+        return nodes
+
+    def draw(canvas: skia.Canvas) -> None:
+        global _free_baseline
+        matrix = canvas.getTotalMatrix()
+        density = _density(matrix, bounds)
+        # Shown pixel for pixel, the picture is the vectors'; otherwise it is resampled.
+        moved = not matrix.isTranslate()
+        width, height = math.ceil(bounds.width() * density), math.ceil(bounds.height() * density)
+        image = _SPRITES.get((*key, density, moved))
+        if image is None:
+            if width * height * 4 > SPRITE_BYTES:
+                for node in painted():
+                    node.paint(canvas, [])
+                return
+            surface = skia.Surface(width, height)
+            inner = surface.getCanvas()
+            inner.clear(skia.Color4f.kTransparent)
+            inner.scale(density, density)
+            inner.translate(-bounds.left(), -bounds.top())
+            nodes = painted()
+            _free_baseline = int(moved)
+            try:
+                for node in nodes:
+                    node.paint(inner, [])
+            finally:
+                _free_baseline = 0
+            image = surface.makeImageSnapshot()
+            _SPRITES.put((*key, density, moved), image)
+        target = skia.Rect.MakeXYWH(bounds.left(), bounds.top(), width / density, height / density)
+        # Catmull-Rom passes through the pixels: an unmoved picture is exact, a moved one stays sharp.
+        canvas.drawImageRect(image, target, skia.SamplingOptions(skia.CubicResampler.CatmullRom()),
+                             skia.Paint(AntiAlias=True))
+
+    return _Node(draw=draw, rect=bounds, z=z)
+
+
 def _line_items(spec: model.TitleLine, line: LineBox, assigns: list, start: int, elapsed: float) -> list:
     """Return the elements a line adds to the title's stacking context."""
     px = line.px
     words, members, current = [], [], []
+    # Without an animator the whole title is painted once: nothing to keep.
+    line_key = Hashed(freeze(spec)) if assigns and SPRITE_BYTES else None
     for k, letter in enumerate(line.letters):
         layers = spec.layers
         alt = spec.alt_layers
@@ -806,8 +964,14 @@ def _line_items(spec: model.TitleLine, line: LineBox, assigns: list, start: int,
         if mix > 0 and alt is not None:
             layers = _mix(layers, alt, mix)
         items = []
-        if letter.blob is not None:
-            items = [_glyph_node(layer, spec, line, letter) for layer in layers]
+        if letter.blobs is not None:
+            def build(layers=layers, letter=letter):
+                return [_glyph_node(layer, spec, line, letter) for layer in layers]
+
+            if line_key is None:
+                items = build()
+            else:
+                items = _letter_nodes((line_key, px, line.rise, k, *_xywh(letter.box), mix), build)
         current += _animated(items, assigns, "letter", letter.index, letter.box, spec.unit_box_color)
         members.append(letter)
         following = line.letters[k + 1] if k + 1 < len(line.letters) else None

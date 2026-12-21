@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with gradients, outline, shadows, filters, clip and transform; background boxes with fills, borders,
   shadows, masks, backdrop blur and their own animation). See `spell/scene/stack.py`.
 - `color_mix` and `box_opacity` tracks on the units of a stacked title.
+- A letter of a stacked title that only moves, turns, grows or fades is painted once and its picture
+  placed, within a 64 MB budget (`spell.render.stack.SPRITE_BYTES`, 0 to paint vectors).
 - `AudioClip.speed`: the source is consumed `speed x` faster than timeline time.
   Factors outside ffmpeg's 0.5..2.0 `atempo` range become a chain of legal ones.
 - `encode(video_options=, mux_options=)`: extra ffmpeg output arguments (`Sequence[str]`, empty by
@@ -19,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the final container. A scene without audio has a single pass, which gets both.
 
 ### Changed
+
+- Several `TextAnimator`s with `box='box'` on the same unit level are composed per property into one
+  transform, one filter and one clip, instead of stacking their matrices and filters.
+- A keyframe track is sorted and bounded once, not at every frame: a baked track of thousands of keys
+  costs what a short one does. A list or a keyframe edited afterwards is read again.
 
 - The audio graph applies the gain and MIXES: one uniform chain per clip
   (`aformat`, `atrim`, `asetpts`, `atempo`, `apad`, `adelay`, `volume`) then
