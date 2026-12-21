@@ -95,13 +95,17 @@ class Background:
     A negative `pad_x` or `pad_y` SHRINKS the background under the ink instead of growing it.
 
     `shape` replaces the rounded rectangle by a polygon resolved against each shape's own
-    rect (`radius` is then unused). `transform` is applied to every shape about its own
-    centre; only its geometric fields count (anchor and opacity are ignored).
+    rect (`radius` is then unused). `transform` is applied to every shape about its anchor,
+    a fraction of that rect (0.5 = centre). Its geometry, filters, clips and opacity count;
+    `color_mix` and `box_opacity` (text units) do not. Opacity fades the shape with its
+    effects as one group; when nothing filters or clips, the shapes of all lines form that
+    group together.
 
     `animation` is the background's OWN clock, on the layer's time (0 = layer start). The
     background is an object apart from the text, so it must move alone (a ribbon slides in
     while the words stay put). `Layer.animation` cannot: it moves the whole layer, text
-    included. Each track overrides the same property of the static `transform`.
+    included. Each track overrides the same property of the static `transform`, anchor and
+    opacity included.
     """
     style: Style
     radius: float = 0.2

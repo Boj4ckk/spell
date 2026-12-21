@@ -109,6 +109,7 @@ def layout(
     leading: float,
     word_break: WordBreak = "break_word",
     letter_spacing: float = 0.0,
+    isolate_letters: bool = False,
 ) -> TextLayout:
     """Return the laid-out block for raw text: the engine's six layers chained.
 
@@ -117,6 +118,8 @@ def layout(
         max_width: pixels; `math.inf` gives "point text": no soft wrap, only newlines
             close a line, and the block is as wide as its text.
         leading: baseline-to-baseline spacing, pixels.
+        isolate_letters: shape every letter on its own (no kerning nor ligature between letters), as
+            CSS does when each is an `inline-block`. Break opportunities are unchanged.
     """
-    runs = [shape(run) for run in itemize(text, font_id, size, letter_spacing)]
+    runs = [shape(run) for run in itemize(text, font_id, size, letter_spacing, isolate_letters)]
     return place(wrap(runs, max_width, word_break), leading, base_font(font_id, size))

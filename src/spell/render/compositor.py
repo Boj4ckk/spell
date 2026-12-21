@@ -63,6 +63,10 @@ def _is_identity(transform: Transform) -> bool:
         transform.scale_x == 1.0
         and transform.scale_y == 1.0
         and transform.rotation == 0.0
+        and transform.skew_x == 0.0
+        and transform.skew_y == 0.0
+        and transform.rotate_x == 0.0
+        and transform.rotate_y == 0.0
         and transform.dx == 0.0
         and transform.dy == 0.0
     )

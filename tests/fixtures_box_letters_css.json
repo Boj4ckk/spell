@@ -1,0 +1,56 @@
+{
+ "_comment": "FROZEN ORACLE read from headless Chrome: width of a line whose letters (or plain) are inline-block spans. The threshold was written before the first measurement. A red case is fixed in the engine, never here.",
+ "chrome": "Google Chrome 155.0.8059.79",
+ "size_px": 100,
+ "threshold_px": 0.5,
+ "cases": [
+  {
+   "font_id": "anton",
+   "text": "AVATAR To",
+   "letters_width": 392.46875,
+   "plain_width": 383.453125
+  },
+  {
+   "font_id": "anton",
+   "text": "Wavy office fi",
+   "letters_width": 538.984375,
+   "plain_width": 538.921875
+  },
+  {
+   "font_id": "inter-extrabold",
+   "text": "AVATAR To",
+   "letters_width": 593.203125,
+   "plain_width": 550.6875
+  },
+  {
+   "font_id": "inter-extrabold",
+   "text": "Wavy office fi",
+   "letters_width": 692.890625,
+   "plain_width": 682.96875
+  },
+  {
+   "font_id": "montserrat-extrabold",
+   "text": "AVATAR To",
+   "letters_width": 609.15625,
+   "plain_width": 588.8125
+  },
+  {
+   "font_id": "montserrat-extrabold",
+   "text": "Wavy office fi",
+   "letters_width": 739.015625,
+   "plain_width": 731.5
+  },
+  {
+   "font_id": "archivo-black",
+   "text": "AVATAR To",
+   "letters_width": 633.484375,
+   "plain_width": 601.703125
+  },
+  {
+   "font_id": "archivo-black",
+   "text": "Wavy office fi",
+   "letters_width": 739,
+   "plain_width": 724.5
+  }
+ ]
+}

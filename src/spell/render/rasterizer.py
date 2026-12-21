@@ -450,6 +450,14 @@ def _text_draw(
     return _draw_lines(canvas, layout, keep)
 
 
+def _letters_are_boxes(content: TitleContent) -> bool:
+    """Return True when some animator makes each letter its own `inline-block` box."""
+    return any(
+        animator.box == "box" and animator.selector.unit in ("char", "char_no_space")
+        for animator in content.animators
+    )
+
+
 def _as_elements(content: TitleContent) -> bool:
     """Return True when some animator animates a property only a whole element can take.
 
@@ -812,9 +820,14 @@ def _required_pad(
         # The background's own animation moves it over time, but the surface size must not: the shape is
         # widened by the animation's whole excursion (`_anim_bound`), bounded once on keyframes like text.
         animation = content.background.animation
-        for path in _background_paths(content, layout, font_px, box_w, box_h):
+        anchored = animation is not None and _anchored_background(content.background)
+        rects = _background_rects(content, layout, font_px, box_w, box_h)
+        for rect, path in zip(rects, _background_paths(content, layout, font_px, box_w, box_h)):
             shape = path.getBounds()
-            if animation is not None:
+            if anchored:
+                plain = _plain_path(content.background, rect, font_px).getBounds()
+                shape = _anchored_excursion(plain, content.background)
+            elif animation is not None:
                 shape = _anim_bound(shape, [animation])
             if _background_as_element(content.background):
                 shape = _background_reach(shape, content.background)
@@ -861,21 +874,51 @@ def _units_bound(
                     for name in ("anchor_x", "anchor_y")
                 )
                 pivots = [(box.left() + x * box.width(), box.top() + y * box.height()) for x in xs for y in ys]
-            moved = skia.Rect(rect.left(), rect.top(), rect.right(), rect.bottom())
-            for px, py in pivots:
-                hw = max(px - rect.left(), rect.right() - px)
-                hh = max(py - rect.top(), rect.bottom() - py)
-                tan_x, tan_y = (
-                    math.tan(math.radians(min(89.0, max(map(abs, _span([animator], name))))))
-                    for name in ("skew_x", "skew_y")
-                )
-                hw, hh = hw + tan_x * hh, hh + tan_y * hw
-                moved.join(_anim_bound(skia.Rect.MakeLTRB(px - hw, py - hh, px + hw, py + hh), [animator]))
-            rect = moved
+            rect = _pivot_bound(rect, pivots, animator)
             scale *= max(_scale_extreme([animator], "scale_x"), _scale_extreme([animator], "scale_y"))
         margin = effects.reach(content.animators, _track_range) * scale + 1
         total.join(_grow(rect, margin, margin))
     return total
+
+
+def _pivot_bound(
+    rect: skia.Rect, pivots: list[tuple[float, float]], animator: TextAnimator | Animation,
+) -> skia.Rect:
+    """Return `rect` widened by the animator's excursion about any of the `pivots`."""
+    moved = skia.Rect(rect.left(), rect.top(), rect.right(), rect.bottom())
+    for px, py in pivots:
+        hw = max(px - rect.left(), rect.right() - px)
+        hh = max(py - rect.top(), rect.bottom() - py)
+        moved.join(_anim_bound(skia.Rect.MakeLTRB(px - hw, py - hh, px + hw, py + hh), [animator]))
+    return moved
+
+
+def _anchored_background(background: Background) -> bool:
+    """Return True when the background's animation pivots elsewhere than the shape centre, at some instant."""
+    static = background.transform or Transform()
+    return (static.anchor_x, static.anchor_y) != (0.5, 0.5) or any(
+        background.animation.tracks.get(name) for name in ("anchor_x", "anchor_y")
+    )
+
+
+def _anchored_excursion(shape: skia.Rect, background: Background) -> skia.Rect:
+    """Return a bound of an animated shape pivoting off its centre, from its rect before any transform.
+
+    The static transform holds where no track does, so it joins the tracks as constants.
+    """
+    static = background.transform or Transform()
+    tracks = {
+        name: [Keyframe(0.0, getattr(static, name))]
+        for name in ("scale_x", "scale_y", "dx", "dy", "rotation", "skew_x", "skew_y",
+                     "rotate_x", "rotate_y", "perspective", "anchor_x", "anchor_y")
+    }
+    tracks.update({name: track for name, track in background.animation.tracks.items() if track})
+    pivots = [
+        (shape.left() + x * shape.width(), shape.top() + y * shape.height())
+        for x in _track_range(tracks["anchor_x"])
+        for y in _track_range(tracks["anchor_y"])
+    ]
+    return _pivot_bound(shape, pivots, Animation(tracks))
 
 
 def _background_reach(shape: skia.Rect, background: Background) -> skia.Rect:
@@ -1039,14 +1082,21 @@ def _tilt_growth(animators: Sequence[TextAnimator | Animation], hw: float, hh: f
 def _anim_bound(ink: skia.Rect, animators: Sequence[TextAnimator | Animation]) -> skia.Rect:
     """Return the ink widened by the animators' excursion, bounded once for all.
 
-    `dx`/`dy` move the ink; scale and rotation DILATE it about its centre. Contains the
+    `dx`/`dy` move the ink; scale, shear and rotation DILATE it about its centre. Contains the
     ink at ALL values over the duration, curve overshoot included. A 3D tilt under a
     perspective dilates it too (`_tilt_growth`).
     """
     cx, cy = ink.centerX(), ink.centerY()
+    scaled_width = ink.width() / 2 * _scale_extreme(animators, "scale_x")
+    scaled_height = ink.height() / 2 * _scale_extreme(animators, "scale_y")
+    # Shear applies to the scaled box, before rotation; capped short of the 90 degrees where it is infinite.
+    tan_x, tan_y = (
+        math.tan(math.radians(min(89.0, max(map(abs, _span(animators, name))))))
+        for name in ("skew_x", "skew_y")
+    )
     half_width, half_height = _rotated_half(
-        ink.width() / 2 * _scale_extreme(animators, "scale_x"),
-        ink.height() / 2 * _scale_extreme(animators, "scale_y"),
+        scaled_width + tan_x * scaled_height,
+        scaled_height + tan_y * scaled_width,
         *_span(animators, "rotation"),
     )
     # The tilt is applied AFTER rotation and scale (outermost around the pivot), so it
@@ -1157,6 +1207,15 @@ def _plain_path(background: Background, rect: skia.Rect, font_px: float) -> skia
     return skia.Path.Polygon(shape_points(background.shape, rect, font_px), True)
 
 
+def _background_matrix(transform: Transform, rect: skia.Rect) -> skia.Matrix:
+    """Return a background shape's matrix, its anchor a fraction of the shape's `rect`."""
+    # Offsets from the centre, so that the default anchor lands on it exactly.
+    return _unit_matrix(transform, (
+        rect.centerX() + (transform.anchor_x - 0.5) * rect.width(),
+        rect.centerY() + (transform.anchor_y - 0.5) * rect.height(),
+    ))
+
+
 def _background_path(
     background: Background, rect: skia.Rect, font_px: float, elapsed: Optional[float]
 ) -> skia.Path:
@@ -1170,7 +1229,7 @@ def _background_path(
         background.transform if elapsed is None else background_transform(background, elapsed)
     )
     if transform is not None:
-        path.transform(_unit_matrix(transform, (rect.centerX(), rect.centerY())))
+        path.transform(_background_matrix(transform, rect))
     return path
 
 
@@ -1200,9 +1259,10 @@ def _paint_background_elements(
         path = _plain_path(background, rect, font_px)
         bounds = _grow(_styled_bound(background.style, path.getBounds(), box_w, box_h, scene_h), 2, 2)
         canvas.save()
-        canvas.concat(_unit_matrix(transform, (rect.centerX(), rect.centerY())))
+        canvas.concat(_background_matrix(transform, rect))
         with effects.element(
-            canvas, effects.filter_of(transform), effects.clips_of(transform, rect), bounds=bounds,
+            canvas, effects.filter_of(transform), effects.clips_of(transform, rect),
+            transform.opacity, bounds,
         ):
             _paint_styled(background.style, _draw_paths(canvas, [path]), box_w, box_h, scene_h)
         canvas.restore()
@@ -1262,6 +1322,7 @@ def _rasterize_title(
         LINE_HEIGHT * font_px,
         content.word_break,
         content.letter_spacing,
+        _letters_are_boxes(content),
     )
 
     if point:
@@ -1291,15 +1352,18 @@ def _rasterize_title(
     if content.background and _background_as_element(content.background):
         _paint_background_elements(canvas, content, layout, font_px, box_w, box_h, scene_h, elapsed)
     elif content.background:
-        _paint_styled(
-            content.background.style,
-            _draw_paths(
-                canvas, _background_paths(content, layout, font_px, box_w, box_h, elapsed)
-            ),
-            box_w,
-            box_h,
-            scene_h,
-        )
+        transform = background_transform(content.background, elapsed)
+        # All the shapes and their effects fade together, as one group.
+        with effects.element(canvas, None, [], 1.0 if transform is None else transform.opacity):
+            _paint_styled(
+                content.background.style,
+                _draw_paths(
+                    canvas, _background_paths(content, layout, font_px, box_w, box_h, elapsed)
+                ),
+                box_w,
+                box_h,
+                scene_h,
+            )
 
     # Karaoke: the active word is painted AFTER the others with its own style, so its effects go over its
     # neighbours (what a highlighted word wants). Outside karaoke `span` is None and the first pass takes

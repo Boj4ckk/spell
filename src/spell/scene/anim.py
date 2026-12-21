@@ -183,6 +183,7 @@ class TextAnimator:
     stagger: float = 0.0
     # What pivot and clip refer to. 'ink': the unit's own ink, pivot at its centre (anchor tracks are
     # ignored). 'box': its CSS `inline-block` box (advance width x line height), pivot at
-    # `anchor_x`/`anchor_y` of it.
+    # `anchor_x`/`anchor_y` of it. With a `char` or `char_no_space` unit, 'box' also makes every letter
+    # of the title its own box: no kerning nor ligature between letters, for layout and wrapping too.
     box: Literal['ink', 'box'] = 'ink'
     shadow_color: Optional[str] = None
