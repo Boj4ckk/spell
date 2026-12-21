@@ -7,6 +7,7 @@ definition time, and defining it in `scene.scene` would create an import cycle.
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, List, Literal, Optional, Union
 
+from .stack import StackedTitleContent
 from .style import Background, Caret, Style
 
 if TYPE_CHECKING:
@@ -146,7 +147,7 @@ class GroupContent:
     children: List["Layer"] = field(default_factory=list)
 
 
-Content = Union[TitleContent, VideoContent, ImageContent, GroupContent, SolidContent]
+Content = Union[TitleContent, VideoContent, ImageContent, GroupContent, SolidContent, StackedTitleContent]
 
 
 @dataclass

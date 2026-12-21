@@ -200,6 +200,27 @@ def render_frame(scene:Scene, t:float) -> skia.Image:
     return surface.makeImageSnapshot()
 
 
+def _blur_backdrops(
+    canvas: skia.Canvas, layer: Layer, raster: Raster, transform: Transform, scene_w: float, scene_h: float,
+) -> None:
+    """Blur what is already painted under the shapes the raster names, moved as the layer is."""
+    pos_x, pos_y = layer.x / 100 * scene_w, layer.y / 100 * scene_h
+    for path, sigma, alpha in raster.backdrops:
+        canvas.save()
+        _push_transform(
+            canvas, transform, pos_x, pos_y,
+            round(layer.width / 100 * scene_w), round(layer.height / 100 * scene_h),
+        )
+        canvas.translate(pos_x - raster.anchor_x / raster.scale, pos_y - raster.anchor_y / raster.scale)
+        canvas.scale(1 / raster.scale, 1 / raster.scale)
+        canvas.clipPath(path, True)
+        blur = skia.ImageFilters.Blur(sigma, sigma, skia.TileMode.kMirror)
+        paint = skia.Paint(Alphaf=max(0.0, min(1.0, alpha * transform.opacity)))
+        canvas.saveLayer(skia.Canvas.SaveLayerRec(None, paint, blur, 0))
+        canvas.restore()
+        canvas.restore()
+
+
 def _place(
     canvas: skia.Canvas, layer: Layer, scene_w: float, scene_h: float, t: float
 ) -> None:
@@ -212,6 +233,8 @@ def _place(
     pos_x = layer.x / 100 * scene_w
     pos_y = layer.y / 100 * scene_h
     transform = transform_at(layer, t)
+    if raster.backdrops:
+        _blur_backdrops(canvas, layer, raster, transform, scene_w, scene_h)
     if effects.is_active(transform):
         _filtered(canvas, layer, transform, scene_w, scene_h,
                   lambda paint: _draw_raster(canvas, raster, pos_x, pos_y, paint),

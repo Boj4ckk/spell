@@ -29,6 +29,7 @@ from spell.scene import (
     Raster,
     SolidContent,
     SolidFill,
+    StackedTitleContent,
     Style,
     TextAnimator,
     TitleContent,
@@ -1051,16 +1052,14 @@ def _tilt_growth(animators: Sequence[TextAnimator | Animation], hw: float, hh: f
     short perspective leaves the surface and is clipped without a message. Corners are
     projected with the real matrix (`tilt_matrix`) at the extremes of each track; the
     result is the worst excess over `hw`/`hh`, on any side. Without a `perspective`
-    track the tilt only foreshortens and nothing grows.
+    track a tilt on one axis only foreshortens, but tilts on both axes shear.
     """
     distances = [
         abs(key.value)
         for animator in animators
         for key in animator.tracks.get("perspective", [])
         if key.value
-    ]
-    if not distances:
-        return 0.0, 0.0
+    ] or [0.0]
     growth_x = growth_y = 0.0
     corners = ((-hw, -hh), (hw, -hh), (-hw, hh), (hw, hh))
     for weight, angle_x, angle_y, distance in itertools.product(
@@ -1711,6 +1710,11 @@ def rasterize(
         raster = _rasterize_video(layer.content, box_w, box_h, t, layer.start)
     elif isinstance(layer.content, ImageContent):
         raster = _rasterize_image(layer.content, box_w, box_h, t, layer.start)
+    elif isinstance(layer.content, StackedTitleContent):
+        # Imported here: the stacked title builds on this module's unit matrices.
+        from spell.render.stack import rasterize_stack
+
+        raster = rasterize_stack(layer.content, box_w, box_h, scene_w, scene_h, t - layer.start)
     elif isinstance(layer.content, SolidContent):
         raster = _rasterize_solid(layer.content, box_w, box_h, scene_h)
     else:

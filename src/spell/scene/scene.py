@@ -21,6 +21,8 @@ class Raster:
     # Image pixels per logical pixel. The rasterizer may draw denser than the output so text stays
     # sharp after enlargement; the composite must divide it back or the layer would grow by that factor.
     scale: float = 1.0
+    # `(path, sigma, alpha)` in image pixels: where the composite blurs what lies under the image.
+    backdrops: tuple = ()
 
 
 @dataclass

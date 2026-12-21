@@ -30,12 +30,14 @@ from spell.render.rasterizer import (
     background_transform,
     rasterize,
 )
+from spell.render.stack import animated_state
 from spell.scene import (
     GroupContent,
     ImageContent,
     Layer,
     Raster,
     SolidContent,
+    StackedTitleContent,
     VideoContent,
 )
 
@@ -106,6 +108,8 @@ def _classify(layer: Layer) -> str:
         return "group"
     if isinstance(content, SolidContent):
         return "solid"
+    if isinstance(content, StackedTitleContent):
+        return "title_stacked"
     if content.animators:
         return "title_animated"
     if content.words and content.active_style is not None:
@@ -154,6 +158,14 @@ def _token(
         # A solid depends on NEITHER time nor text: its `Style` and geometry decide every pixel. The most
         # favourable case: the key never moves, so every frame hits.
         return (_freeze(content), _geometry(scene_w, scene_h, scale, layer))
+    if isinstance(content, StackedTitleContent):
+        # The clock reaches the pixels only through the values it resolves to, so they enter the key: an
+        # entrance that has settled, or a unit holding still, is served without being painted again.
+        return (
+            _freeze(content),
+            _freeze(animated_state(content, t - layer.start)),
+            _geometry(scene_w, scene_h, scale, layer),
+        )
     if content.animators:
         return None
     return (

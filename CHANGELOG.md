@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `StackedTitleContent`: a column of centred lines painted like CSS boxes and layers (glyph layers
+  with gradients, outline, shadows, filters, clip and transform; background boxes with fills, borders,
+  shadows, masks, backdrop blur and their own animation). See `spell/scene/stack.py`.
+- `color_mix` and `box_opacity` tracks on the units of a stacked title.
 - `AudioClip.speed`: the source is consumed `speed x` faster than timeline time.
   Factors outside ffmpeg's 0.5..2.0 `atempo` range become a chain of legal ones.
 - `encode(video_options=, mux_options=)`: extra ffmpeg output arguments (`Sequence[str]`, empty by
@@ -28,6 +32,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `build_command` no longer raises on `gain != 1.0`.
 - Test suite of 148 checks. Without `SPELL_FONTS_DIR`, 95 pass and 53 are
   skipped, none fails.
+
+### Fixed
+
+- A variable font now opens at the weight its file name declares (`-bold`, `-700`), in shaping and
+  drawing alike; it used to render its default instance. This changes the pixels of titles using one.
+- The margin of an animated background no longer ignores a tilt on both axes without perspective.
 
 ## [0.1.0] - 2026-12-14
 
