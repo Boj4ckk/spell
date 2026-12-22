@@ -3,14 +3,23 @@ from typing import Iterator, Optional
 
 import skia
 
-from spell.io.decoder import close_all
+from spell.io.decoder import reading_sources
 from spell.render import effects
 from spell.render.animation import transform_at
 from spell.render.cache import rasterize_cached
 from spell.render.color_key import color_filter
 from spell.render.rasterizer import _unit_matrix, tilt_matrix
 from spell.render.resolver import active_layers
-from spell.scene import GroupContent, Layer, Raster, Scene, StackedTitleContent, Transform
+from spell.scene import (
+    GroupContent,
+    ImageContent,
+    Layer,
+    Raster,
+    Scene,
+    StackedTitleContent,
+    Transform,
+    VideoContent,
+)
 
 # `drawImage` defaults to `kNearest` in this binding; measured: a 45-degree edge gets only 77 alpha
 # levels there versus 217 here, i.e. staircase steps on any rotation. Catmull-Rom measured the best
@@ -368,14 +377,22 @@ def frames(scene: Scene) -> Iterator[skia.Image]:
 
     Frame `k` shows the state at the START instant `t = k / fps` (a title set to 1.0 s
     appears at frame 30 at 30 fps), matching the half-open `[start, end)`. A GENERATOR:
-    a 1080x1920 frame is 8.3 MB, so 30 s held would be 7.4 GB. Decoders are closed on
-    exit, including early exit.
+    a 1080x1920 frame is 8.3 MB, so 30 s held would be 7.4 GB. The decoders of the scene's
+    sources are closed on exit, including early exit, unless another walk still reads them.
     """
-    # `finally`, not after the loop: a consumer that stops early (encoding error, `break`) must also close
-    # the decoders, or an ffmpeg process outlives the render.
-    try:
+    # A context manager, not a call after the loop: a consumer that stops early (encoding error, `break`)
+    # must also close the decoders, or an ffmpeg process outlives the render.
+    with reading_sources(_sources(scene.layers)):
         for k in range(frame_count(scene)):
             yield render_frame(scene, k / scene.fps)
-    finally:
-        close_all()
+
+
+def _sources(layers: list, depth: int = 0) -> Iterator[str]:
+    """Yield the paths the layers decode, groups included (as deep as they are drawn)."""
+    for layer in layers:
+        content = layer.content
+        if isinstance(content, (VideoContent, ImageContent)):
+            yield content.path
+        elif isinstance(content, GroupContent) and depth <= MAX_GROUP_DEPTH:
+            yield from _sources(content.children, depth + 1)
 

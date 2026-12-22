@@ -19,6 +19,7 @@ hit rates per content type.
 from __future__ import annotations
 
 import os
+import threading
 from collections import OrderedDict
 from typing import Dict, Optional, Tuple
 
@@ -172,6 +173,8 @@ class RasterCache:
     Insertion order is usage order (`move_to_end` on read, oldest popped on eviction).
     An entry cap ignores that one full frame is 8.3 MB; a byte cap does not limit
     reference count.
+
+    Renders in other threads share it: each read or write holds the lock, drawing never does.
     """
 
     def __init__(
@@ -186,28 +189,36 @@ class RasterCache:
         # Per-content-type counters: the only way to prove the cache SERVES, and where it does not.
         self.calls: Dict[str, int] = {}
         self.hits: Dict[str, int] = {}
+        self._lock = threading.Lock()
 
     def note_call(self, label: str) -> None:
         """Count a request even if uncached: the denominator of the hit rate."""
-        self.calls[label] = self.calls.get(label, 0) + 1
+        with self._lock:
+            self.calls[label] = self.calls.get(label, 0) + 1
 
     def lookup(self, token: tuple, label: str) -> Optional[Raster]:
         """Return the image of a key already seen, or `None`; counts a hit when found."""
-        entry = self._entries.get(token)
-        if entry is None:
-            return None
-        self._entries.move_to_end(token)
-        self.hits[label] = self.hits.get(label, 0) + 1
-        return entry[0]
+        with self._lock:
+            entry = self._entries.get(token)
+            if entry is None:
+                return None
+            self._entries.move_to_end(token)
+            self.hits[label] = self.hits.get(label, 0) + 1
+            return entry[0]
 
     def store(self, token: tuple, raster: Raster, label: str) -> None:
         """Retain a fresh image; one heavier than the byte bound is skipped (it would evict everything)."""
         nbytes = _image_bytes(raster.image)
         if nbytes > self.max_bytes:
             return
-        self._entries[token] = (raster, nbytes)
-        self._bytes += nbytes
-        self._evict()
+        with self._lock:
+            # Two threads that both missed store the same key: it is counted once.
+            previous = self._entries.pop(token, None)
+            if previous is not None:
+                self._bytes -= previous[1]
+            self._entries[token] = (raster, nbytes)
+            self._bytes += nbytes
+            self._evict()
 
     def _evict(self) -> None:
         while self._bytes > self.max_bytes or len(self._entries) > self.max_entries:
@@ -215,8 +226,9 @@ class RasterCache:
             self._bytes -= nbytes
 
     def clear(self) -> None:
-        self._entries.clear()
-        self._bytes = 0
+        with self._lock:
+            self._entries.clear()
+            self._bytes = 0
 
     def report(self) -> list:
         """Return `(label, calls, hits, rate)` per content type."""

@@ -87,10 +87,12 @@ def get_font_path(font_id: str) -> str | None:
     if d is None:
         logger.warning("[FONT-REGISTRY] no fonts folder (%s / set_fonts_dir)", ENV_FONTS_DIR)
         return None
-    if _cache is None or _cache[0] != d:
+    # Read once: `set_fonts_dir` in another thread may reset the global between two reads.
+    cached = _cache
+    if cached is None or cached[0] != d:
         try:
-            _cache = (d, FontRegistry(d))
+            _cache = cached = (d, FontRegistry(d))
         except (OSError, ValueError, KeyError, TypeError) as exc:
             logger.warning("[FONT-REGISTRY] unusable folder %s: %s", d, exc)
             return None
-    return _cache[1].get_font_path(font_id)
+    return cached[1].get_font_path(font_id)

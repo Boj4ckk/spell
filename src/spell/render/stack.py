@@ -6,6 +6,7 @@ size. Coordinates are pixels, the origin at the top left of the layer box.
 """
 
 import math
+import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field, fields, is_dataclass
 from functools import lru_cache
@@ -483,7 +484,7 @@ def _glyph_node(layer: model.GlyphLayer, line: model.TitleLine, box: LineBox, le
 
     def draw(canvas: skia.Canvas) -> None:
         for paint, dx, dy in passes:
-            canvas.drawTextBlob(blobs[_free_baseline], x + dx, y + dy, paint)
+            canvas.drawTextBlob(blobs[getattr(_painting, "free_baseline", 0)], x + dx, y + dy, paint)
 
     return _Node(
         draw=draw, rect=bounds, z=layer.z, alpha=layer.opacity,
@@ -834,31 +835,40 @@ class _Sprites:
         self.places: dict = {}
         # Pictures painted since the last `clear`.
         self.painted = 0
+        # Renders in other threads share the pictures; never held while one is painted.
+        self._lock = threading.Lock()
 
     def get(self, key: tuple) -> Optional[skia.Image]:
-        image = self.entries.get(key)
-        if image is not None:
-            self.entries.move_to_end(key)
-        return image
+        with self._lock:
+            image = self.entries.get(key)
+            if image is not None:
+                self.entries.move_to_end(key)
+            return image
 
     def put(self, key: tuple, image: skia.Image) -> None:
-        self.entries[key] = image
-        self.nbytes += image.width() * image.height() * 4
-        self.painted += 1
-        while self.nbytes > SPRITE_BYTES:
-            _, old = self.entries.popitem(last=False)
-            self.nbytes -= old.width() * old.height() * 4
+        with self._lock:
+            # Two threads that both missed put the same key: it is counted once.
+            previous = self.entries.pop(key, None)
+            if previous is not None:
+                self.nbytes -= previous.width() * previous.height() * 4
+            self.entries[key] = image
+            self.nbytes += image.width() * image.height() * 4
+            self.painted += 1
+            while self.nbytes > SPRITE_BYTES:
+                _, old = self.entries.popitem(last=False)
+                self.nbytes -= old.width() * old.height() * 4
 
     def clear(self) -> None:
-        self.entries.clear()
-        self.places.clear()
-        self.nbytes = self.painted = 0
+        with self._lock:
+            self.entries.clear()
+            self.places.clear()
+            self.nbytes = self.painted = 0
 
 
 _SPRITES = _Sprites()
-# 1 while painting a picture that will be resampled: a baseline snapped in ITS pixels would be off by
-# up to half of one once placed.
-_free_baseline = 0
+# `free_baseline` is 1 while THIS thread paints a picture that will be resampled: a baseline snapped in
+# its pixels would be off by up to half of one once placed.
+_painting = threading.local()
 
 
 def sprites() -> _Sprites:
@@ -918,7 +928,6 @@ def _sprite_node(layers: Callable, around: skia.Rect, z: int, key: tuple) -> _No
         return nodes
 
     def draw(canvas: skia.Canvas) -> None:
-        global _free_baseline
         matrix = canvas.getTotalMatrix()
         density = _density(matrix, bounds)
         # Shown pixel for pixel, the picture is the vectors'; otherwise it is resampled.
@@ -936,12 +945,12 @@ def _sprite_node(layers: Callable, around: skia.Rect, z: int, key: tuple) -> _No
             inner.scale(density, density)
             inner.translate(-bounds.left(), -bounds.top())
             nodes = painted()
-            _free_baseline = int(moved)
+            _painting.free_baseline = int(moved)
             try:
                 for node in nodes:
                     node.paint(inner, [])
             finally:
-                _free_baseline = 0
+                _painting.free_baseline = 0
             image = surface.makeImageSnapshot()
             _SPRITES.put((*key, density, moved), image)
         target = skia.Rect.MakeXYWH(bounds.left(), bounds.top(), width / density, height / density)

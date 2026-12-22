@@ -14,6 +14,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `color_mix` and `box_opacity` tracks on the units of a stacked title.
 - A letter of a stacked title that only moves, turns, grows or fades is painted once and its picture
   placed, within a 64 MB budget (`spell.render.stack.SPRITE_BYTES`, 0 to paint vectors).
+- `spell.io.close_sources(paths)`: close the decoders of some sources. `frames()` now closes only those
+  of its own scene (and none another walk in progress still reads), so renders in several threads of one
+  process no longer kill each other's ffmpeg; opening and reading a decoder are thread-safe.
+- The raster cache, the letter pictures and the track memory can be shared by renders running in
+  several threads; their locks are never held while something is drawn.
 - `AudioClip.speed`: the source is consumed `speed x` faster than timeline time.
   Factors outside ffmpeg's 0.5..2.0 `atempo` range become a chain of legal ones.
 - `encode(video_options=, mux_options=)`: extra ffmpeg output arguments (`Sequence[str]`, empty by

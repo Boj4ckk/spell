@@ -28,6 +28,10 @@ import atexit
 import bisect
 import json
 import subprocess
+import threading
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from typing import Optional
 
 import skia
@@ -195,6 +199,10 @@ class VideoDecoder:
         self._opaque = b"\xff" * (self.width * self.height)
         self._proc: Optional[subprocess.Popen] = None
         self._next_index = 0
+        # One stream, one position: two threads on the same source take turns.
+        self._lock = threading.Lock()
+        # Out of the registry: a caller still holding it is served, but no process stays behind.
+        self._retired = False
         # Memo of the last frame returned, so two identical requests cost one read (several video layers on the
         # same source, or a check asking again).
         self._index = -1
@@ -239,7 +247,7 @@ class VideoDecoder:
 
         Arguments are a LIST, never `shell=True`.
         """
-        self.close()
+        self._stop()
         seek_time = max(0.0, (
             self._pts[0] if index == 0
             else (self._pts[index - 1] + self._pts[index]) / 2
@@ -360,6 +368,13 @@ class VideoDecoder:
 
         One method serves in-order walks and direct access; regime choice is made here.
         """
+        with self._lock:
+            image = self._frame(index)
+            if self._retired:
+                self._stop()
+            return image
+
+    def _frame(self, index: int) -> skia.Image:
         index = max(0, min(index, self.frames - 1))
         if index == self._index and self._image is not None:
             return self._image
@@ -381,7 +396,18 @@ class VideoDecoder:
         return self._read(index)
 
     def close(self) -> None:
-        """Terminate the ffmpeg process, if any.
+        """Terminate the ffmpeg process, if any."""
+        with self._lock:
+            self._stop()
+
+    def retire(self) -> None:
+        """Close for good: the registry no longer holds this decoder."""
+        with self._lock:
+            self._retired = True
+            self._stop()
+
+    def _stop(self) -> None:
+        """`close`, the lock held.
 
         Close the output pipe BEFORE waiting: ffmpeg probably sleeps on a blocked write,
         and `wait` alone would wait for the whole source to decode.
@@ -472,6 +498,8 @@ class ImageDecoder:
         # Memo of decoded frames: a 10-frame GIF shown for two seconds asks for the same ones sixty times. Bounded by
         # the file's frame count, so never a leak.
         self._decoded: dict[int, skia.Image] = {}
+        # One codec and one buffer: decoding from two threads at once would corrupt both.
+        self._lock = threading.Lock()
 
     # ── position in time ──
 
@@ -535,9 +563,10 @@ class ImageDecoder:
     def image(self, index: int) -> skia.Image:
         """Return frame `index` at NATIVE size and orientation-corrected; clamped to existing frames."""
         index = max(0, min(index, len(self._instants) - 1))
-        if index not in self._decoded:
-            self._decoded[index] = self._orient(self._decode(index))
-        return self._decoded[index]
+        with self._lock:
+            if index not in self._decoded:
+                self._decoded[index] = self._orient(self._decode(index))
+            return self._decoded[index]
 
     def _decode(self, index: int) -> skia.Image:
         """Decode frame `index` into the reused buffer, then make a Skia image of it.
@@ -591,10 +620,12 @@ class ImageDecoder:
         return surface.makeImageSnapshot()
 
     def close(self) -> None:
-        """Release the codec and its `Data`: rendering is done for this source."""
-        self._decoded.clear()
-        self._codec = None
-        self._data = None
+        """Drop the decoded frames: rendering is done for this source.
+
+        The codec and its `Data` go with the object, so that a thread still holding it can read.
+        """
+        with self._lock:
+            self._decoded.clear()
 
 
 # ── registry ──
@@ -612,31 +643,63 @@ _image_registry: dict[str, ImageDecoder] = {}
 def video_decoder(path: str) -> VideoDecoder:
     """Return the decoder of this source, created on demand and reused."""
     key = str(path)
-    if key not in _registry:
-        _registry[key] = VideoDecoder(key)
-    return _registry[key]
+    found = _registry.get(key)
+    if found is None:
+        # `setdefault` is atomic: of two threads opening one source, both get the first decoder. The other
+        # one has only probed, it holds no process.
+        found = _registry.setdefault(key, VideoDecoder(key))
+    return found
 
 
 def image_decoder(path: str) -> ImageDecoder:
     """Return the decoder of this image, created on demand and reused."""
     key = str(path)
-    if key not in _image_registry:
-        _image_registry[key] = ImageDecoder(key)
-    return _image_registry[key]
+    found = _image_registry.get(key)
+    if found is None:
+        found = _image_registry.setdefault(key, ImageDecoder(key))
+    return found
+
+
+def close_sources(paths: Iterable[str]) -> None:
+    """Close the video and image decoders of `paths` and forget them; a path not open is ignored."""
+    for path in paths:
+        # `pop` is atomic: of two threads closing one source, one gets the decoder.
+        video = _registry.pop(str(path), None)
+        if video is not None:
+            video.retire()
+        image = _image_registry.pop(str(path), None)
+        if image is not None:
+            image.close()
+
+
+# Walks in progress per source: the last one to end closes it.
+_walks: Counter = Counter()
+_walks_lock = threading.Lock()
+
+
+@contextmanager
+def reading_sources(paths: Iterable[str]) -> Iterator[None]:
+    """Hold `paths` open for one walk, then close those no other walk holds."""
+    held = {str(path) for path in paths}
+    with _walks_lock:
+        _walks.update(held)
+    try:
+        yield
+    finally:
+        # Under the lock to the end: a walk opening now must not lose a source it just took.
+        with _walks_lock:
+            _walks.subtract(held)
+            close_sources([path for path in held if not _walks[path]])
+            for path in held:
+                if not _walks[path]:
+                    del _walks[path]
 
 
 def close_all() -> None:
-    """Close every open decoder, at the end of a walk and at exit.
-
-    Called by `frames()` and registered with `atexit` as a safety net: an ffmpeg
-    process outliving the render is a leak.
+    """Close every open decoder, whatever walk uses it: an explicit request, and the safety net at exit
+    (an ffmpeg process outliving the render is a leak).
     """
-    for open_video_decoder in list(_registry.values()):
-        open_video_decoder.close()
-    _registry.clear()
-    for open_image_decoder in list(_image_registry.values()):
-        open_image_decoder.close()
-    _image_registry.clear()
+    close_sources([*list(_registry), *list(_image_registry)])
 
 
 atexit.register(close_all)
