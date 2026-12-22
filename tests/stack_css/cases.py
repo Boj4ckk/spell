@@ -271,13 +271,13 @@ CASES: dict = {
     "unit_letter": Case(
         [line("Mossy Tram", [GlyphLayer(fills=["#f4f1e8"], shadows=[TextShadow(.05, .06, 0, INK)])])], size_px=64,
         unit=("letter", {"rotation": 14, "scale_y": 1.2, "dy": 6, "blur": 1.0},
-              "transform:translate(0px,6px) rotate(14deg) scale(1,1.2);filter:blur(1px)"),
+              "transform:translate(0px,6px) scale(1,1.2) rotate(14deg);filter:blur(1px)"),
     ),
     "unit_word": Case(
         [line("Mossy Tram", padding=Insets(.1, .3, .1, .3), boxes=[BoxLayer(["#2d4a8a"])])], size_px=64,
         unit=("word", {"skew_x": -14, "scale_x": .8, "shadow_x": 5, "shadow_y": 5, "shadow_opacity": 1,
                        "clip_circle": .42},
-              "transform:skewX(-14deg) scale(.8,1);filter:drop-shadow(5px 5px 0 #000);clip-path:circle(42%)"),
+              "transform:scale(.8,1) skew(-14deg,0deg);filter:drop-shadow(5px 5px 0 #000);clip-path:circle(42%)"),
     ),
     "unit_line": Case(
         [line("Mossy", padding=Insets(.1, .3, .1, .3), boxes=[BoxLayer(["#2d4a8a"])]),
@@ -294,8 +294,27 @@ CASES: dict = {
             {"rotation": 10, "scale_x": .8, "dy": 6, "brightness": .9, "skew_x": -8,
              "shadow_x": -7, "shadow_y": 5, "shadow_opacity": 1},
             {"skew_x": -6, "scale_y": 1.2, "opacity": .9, "blur": .6, "brightness": .9},
-        ], "transform:translate(7px,6px) rotate(24deg) skewX(-14deg) scale(1.04,1.2);opacity:.72;"
+        ], "transform:translate(7px,6px) scale(1.04,1.2) rotate(24deg) skew(-14deg,0deg);opacity:.72;"
            "filter:blur(.6px) hue-rotate(90deg) brightness(.81) drop-shadow(-7px 5px 0 #000)"),
+    ),
+    # A mask's edge must not leave the antialiased rim of a turned box behind.
+    "box_mask_turned": box_case(BoxLayer(
+        ["#101018"], transform=[Rotate(-1.4)], mask=[LinearGradient(g(("#0000", 0), ("#000", pc(.02))))],
+    )),
+    # An animated line is an element INSIDE the transformed line: its box and clip move with it.
+    "unit_line_moved": Case(
+        [line("Mossy Tram", padding=Insets(.1, .3, .1, .3), boxes=[BoxLayer(["#2d4a8a"])],
+              transform=[Translate(1.0, .35), Rotate(-6)])], size_px=56,
+        unit=("line", {"clip_x1": .55, "clip_x2": .55, "rotation": 9},
+              "transform:rotate(9deg);clip-path:polygon(0 0,55% 0,55% 100%,0 100%)"),
+    ),
+    # CSS order: translate, scale, rotate, skew, then the 3D tilt, all under one perspective.
+    "unit_order": Case(
+        [line("Mossy", [GlyphLayer(fills=["#f4f1e8"])])], size_px=88,
+        unit=("letter", {"perspective": 160, "dx": 14, "dy": -9, "scale_x": 1.35, "scale_y": .8, "rotation": 24,
+                         "skew_x": -18, "rotate_x": 34, "rotate_y": 40},
+              "transform:perspective(160px) translate(14px,-9px) scale(1.35,.8) rotate(24deg) "
+              "skew(-18deg,0deg) rotateX(34deg) rotateY(40deg)"),
     ),
     "color_mix": Case([line(
         layers=[GlyphLayer(fills=[LinearGradient(g("#ffffff", "#e04050"))], filters=[DropShadow(.06, .06, 0, "#e04050")])],

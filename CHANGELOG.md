@@ -42,6 +42,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Stacked titles, matched against Chromium under `text-rendering: geometricPrecision`: the baseline
+  takes Blink's rounding (it sat one pixel low for about half the sizes) and glyphs are unhinted; a
+  mask no longer leaves the antialiased rim of a turned box; an animated line moves inside the
+  line's own transform; units, box animations and the whole layer compose `translate scale rotate
+  skew` then the 3D tilt, under one perspective. Other contents keep their order.
 - A variable font now opens at the weight its file name declares (`-bold`, `-700`), in shaping and
   drawing alike; it used to render its default instance. This changes the pixels of titles using one.
 - The margin of an animated background no longer ignores a tilt on both axes without perspective.

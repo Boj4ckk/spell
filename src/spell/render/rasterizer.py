@@ -301,20 +301,30 @@ def _compose(outer: skia.Matrix, inner: skia.Matrix) -> skia.Matrix:
     return matrix
 
 
-def _unit_matrix(transform, pivot: tuple[float, float]) -> skia.Matrix:
+def _unit_matrix(transform, pivot: tuple[float, float], css: bool = False) -> skia.Matrix:
     """Return a unit's matrix around ITS ink: `translate(p) tilt rotate skew scale translate(-p)`.
 
     Same operation order as a layer's transform (`compositor._push_transform`):
     `dx`/`dy` last, so in output pixels and unscaled. Only the anchor differs: the
     `pivot` argument, never the box's.
+
+    With `css` (stacked titles), the order a browser composes: `perspective translate scale
+    rotate skew rotateX rotateY`, so the tilt applies first and the perspective divides the
+    translation too.
     """
     px, py = pivot
+    turn = (_rotate(transform.rotation), _skew(transform.skew_x, transform.skew_y))
+    scale, tilt = _scale(transform.scale_x, transform.scale_y), tilt_matrix(transform)
+    if css:
+        matrix = scale
+        for operation in (*turn, tilt):
+            matrix = _compose(matrix, operation)
+        # Added to the numerators, which the projective row then divides.
+        matrix.set(2, matrix.get(2) + transform.dx)
+        matrix.set(5, matrix.get(5) + transform.dy)
+        return _compose(_translate(px, py), _compose(matrix, _translate(-px, -py)))
     matrix = _translate(transform.dx, transform.dy)
-    for operation in (
-        _translate(px, py), tilt_matrix(transform), _rotate(transform.rotation),
-        _skew(transform.skew_x, transform.skew_y),
-        _scale(transform.scale_x, transform.scale_y), _translate(-px, -py),
-    ):
+    for operation in (_translate(px, py), tilt, *turn, scale, _translate(-px, -py)):
         matrix = _compose(matrix, operation)
     return matrix
 
@@ -1259,13 +1269,13 @@ def _plain_path(background: Background, rect: skia.Rect, font_px: float) -> skia
     return skia.Path.Polygon(shape_points(background.shape, rect, font_px), True)
 
 
-def _background_matrix(transform: Transform, rect: skia.Rect) -> skia.Matrix:
+def _background_matrix(transform: Transform, rect: skia.Rect, css: bool = False) -> skia.Matrix:
     """Return a background shape's matrix, its anchor a fraction of the shape's `rect`."""
     # Offsets from the centre, so that the default anchor lands on it exactly.
     return _unit_matrix(transform, (
         rect.centerX() + (transform.anchor_x - 0.5) * rect.width(),
         rect.centerY() + (transform.anchor_y - 0.5) * rect.height(),
-    ))
+    ), css)
 
 
 def _background_path(

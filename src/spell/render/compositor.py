@@ -8,9 +8,9 @@ from spell.render import effects
 from spell.render.animation import transform_at
 from spell.render.cache import rasterize_cached
 from spell.render.color_key import color_filter
-from spell.render.rasterizer import tilt_matrix
+from spell.render.rasterizer import _unit_matrix, tilt_matrix
 from spell.render.resolver import active_layers
-from spell.scene import GroupContent, Layer, Raster, Scene, Transform
+from spell.scene import GroupContent, Layer, Raster, Scene, StackedTitleContent, Transform
 
 # `drawImage` defaults to `kNearest` in this binding; measured: a 45-degree edge gets only 77 alpha
 # levels there versus 217 here, i.e. staircase steps on any rotation. Catmull-Rom measured the best
@@ -98,6 +98,11 @@ def _layer_paint(layer: Layer, opacity: float) -> Optional[skia.Paint]:
     return skia.Paint(**settings) if settings else None
 
 
+def _css_order(layer: Layer) -> bool:
+    """Return True when the layer's content is the image of a CSS page."""
+    return isinstance(layer.content, StackedTitleContent)
+
+
 def _push_transform(
     canvas: skia.Canvas,
     transform: Transform,
@@ -105,6 +110,7 @@ def _push_transform(
     pos_y: float,
     box_w: float,
     box_h: float,
+    css: bool = False,
 ) -> None:
     """Push the layer matrix; read it BACKWARDS (the last call applies first).
 
@@ -112,9 +118,14 @@ def _push_transform(
     pixels, unscaled). `pos_*`, `box_*` are output pixels. The pivot is taken on the
     layer BOX, not the rasterized image, which is larger by the shadow/glow overflow:
     it would shift by the blur size and MOVE when the shadow is edited.
+
+    `css` composes in a browser's order instead (`_unit_matrix`): stacked titles only.
     """
     pivot_x = pos_x + transform.anchor_x * box_w
     pivot_y = pos_y + transform.anchor_y * box_h
+    if css:
+        canvas.concat(_unit_matrix(transform, (pivot_x, pivot_y), css=True))
+        return
     canvas.translate(transform.dx, transform.dy)
     canvas.translate(pivot_x, pivot_y)
     canvas.concat(tilt_matrix(transform))
@@ -168,7 +179,7 @@ def _filtered(
     box_w = round(layer.width / 100 * scene_w)
     box_h = round(layer.height / 100 * scene_h)
     canvas.save()
-    _push_transform(canvas, transform, pos_x, pos_y, box_w, box_h)
+    _push_transform(canvas, transform, pos_x, pos_y, box_w, box_h, _css_order(layer))
     if transform.opacity < 1.0 or layer.blend != 'normal':
         canvas.saveLayer(None, skia.Paint(
             Alphaf=max(0.0, transform.opacity),
@@ -210,6 +221,7 @@ def _blur_backdrops(
         _push_transform(
             canvas, transform, pos_x, pos_y,
             round(layer.width / 100 * scene_w), round(layer.height / 100 * scene_h),
+            css=_css_order(layer),
         )
         canvas.translate(pos_x - raster.anchor_x / raster.scale, pos_y - raster.anchor_y / raster.scale)
         canvas.scale(1 / raster.scale, 1 / raster.scale)
@@ -264,6 +276,7 @@ def _place(
         # Same rounding as `rasterize`: the box actually drawn carries the anchor.
         round(layer.width / 100 * scene_w),
         round(layer.height / 100 * scene_h),
+        css=_css_order(layer),
     )
     _draw_raster(canvas, raster, pos_x, pos_y, paint)
     canvas.restore()

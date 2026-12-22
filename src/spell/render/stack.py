@@ -291,9 +291,9 @@ def _shaped(font_id: str, px: float, grapheme: str, spacing: float):
     run = shape(Run(font_for(ord(grapheme[0]), font_id, px), grapheme, letter_spacing=spacing))
     if grapheme.isspace() or not run.glyphs:
         return run.width, None, skia.Rect.MakeEmpty()
-    # Chromium's own glyph settings: baselines and heights hinted lightly, positions not.
+    # Chromium's glyph settings under `text-rendering: geometricPrecision`: nothing hinted.
     font = skia.Font(run.font.skia.getTypeface(), px)
-    font.setHinting(skia.FontHinting.kSlight)
+    font.setHinting(skia.FontHinting.kNone)
     font.setSubpixel(True)
     positions = [skia.Point(x, y) for x, y in zip(run.positions, run.offsets_y)]
     ink = skia.Rect.MakeEmpty()
@@ -316,7 +316,10 @@ def stack_layout(content: model.StackedTitleContent, box_w: float, box_h: float,
     for line in content.lines:
         px = title_px * line.size
         metrics = base_font(line.font_id, px).skia.getMetrics()
-        ascent, descent = round(-metrics.fAscent), round(metrics.fDescent)
+        ascent, descent = _snap(-metrics.fAscent), _snap(metrics.fDescent)
+        # Blink, with subpixel positioning: a descent rounded down takes one pixel from the ascent.
+        if descent < metrics.fDescent and ascent >= 1:
+            ascent, descent = ascent - 1, descent + 1
         leading = _layout_unit(line.line_height * px)
         # Chromium splits the leading in whole pixels above the baseline.
         rise = ascent + math.floor((leading - ascent - descent) / 2)
@@ -413,8 +416,8 @@ class _Node:
                 child.paint(canvas, backdrops, alpha)
             if self.masks:
                 for mask in self.masks:
-                    mask_paint = skia.Paint(Shader=mask, BlendMode=skia.BlendMode.kDstIn)
-                    canvas.drawRect(self.local, mask_paint)
+                    # The whole layer: a rectangle would miss the antialiased rim of a turned box.
+                    canvas.drawPaint(skia.Paint(Shader=mask, BlendMode=skia.BlendMode.kDstIn))
                 canvas.restore()
         canvas.restoreToCount(count)
 
@@ -709,7 +712,7 @@ def _box_node(spec: model.BoxLayer, within: skia.Rect, px: float, elapsed: float
         return node
     moved = apply_tracks(Transform(), spec.animation, elapsed)
     return _Node(
-        children=[node], z=spec.z, alpha=max(0.0, moved.opacity), matrix=_background_matrix(moved, rect),
+        children=[node], z=spec.z, alpha=max(0.0, moved.opacity), matrix=_background_matrix(moved, rect, css=True),
         image_filter=effects.filter_of(moved), clips=effects.clips_of(moved, rect),
     )
 
@@ -777,7 +780,7 @@ def _animated(items: list, assigns: list, level: str, index: int, box: skia.Rect
         clips = effects.smallest_clip(transforms, box)
     pivot = (box.left() + transform.anchor_x * box.width(), box.top() + transform.anchor_y * box.height())
     return [_Node(
-        children=_stacked(items), matrix=_unit_matrix(transform, pivot), image_filter=effects.filter_of(transform),
+        children=_stacked(items), matrix=_unit_matrix(transform, pivot, css=True), image_filter=effects.filter_of(transform),
         clips=clips, alpha=max(0.0, transform.opacity),
     )]
 
@@ -987,10 +990,10 @@ def _line_items(spec: model.TitleLine, line: LineBox, assigns: list, start: int,
     if spec.filters:
         text = [_Node(children=_stacked(text), image_filter=_filter_chain(spec.filters, px))]
     items = [_box_node(box, line.box, px, elapsed) for box in spec.boxes] + text
+    # As CSS, the animated line is an element INSIDE the transformed one: its box and clip move with it.
+    items = _animated(items, assigns, "line", start, line.box, spec.unit_box_color)
     matrix = _css_matrix(spec.transform, line.box, px)
-    if matrix is not None:
-        items = [_Node(children=_stacked(items), matrix=matrix)]
-    return _animated(items, assigns, "line", start, line.box, spec.unit_box_color)
+    return items if matrix is None else [_Node(children=_stacked(items), matrix=matrix)]
 
 
 def title_tree(content: model.StackedTitleContent, box_w: float, box_h: float, scene_h: float, elapsed: float) -> _Node:

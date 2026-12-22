@@ -202,13 +202,17 @@ def line(spec, case: Case) -> str:
             "</span></span>" for c in word
         )
         out.append(f'<span class=w style="{unit("word")}">{letters}</span>')
-    style = (
+    font = (
         f"font-family:'{spec.font_id}';font-size:{spec.size * case.size_px}px;line-height:{spec.line_height};"
-        f"letter-spacing:{spec.letter_spacing}em;margin:{spec.margin_top}em auto 0;" + insets("padding", spec.padding)
-        + transform(spec.transform) + unit("line")
+        f"letter-spacing:{spec.letter_spacing}em;margin:{spec.margin_top}em auto 0;"
     )
+    padding, moved = insets("padding", spec.padding), transform(spec.transform)
     boxes = "".join(box(b) for b in spec.boxes)
-    return f'<div class=l style="{style}">{boxes}<span class=tx style="{filters(spec.filters)}">{" ".join(out)}</span></div>'
+    text = f'{boxes}<span class=tx style="{filters(spec.filters)}">{" ".join(out)}</span>'
+    if unit("line") and moved:
+        # An animated line is an element INSIDE the transformed one: two boxes of the same size.
+        return f'<div class=l style="{font}{moved}"><div class=u style="{padding}{unit("line")}">{text}</div></div>'
+    return f'<div class=l style="{font}{padding}{moved}{unit("line")}">{text}</div>'
 
 
 def cell(name: str, case: Case, x: int, y: int) -> str:
@@ -227,6 +231,7 @@ body{{margin:0}} span,div{{font-weight:inherit}}
 .cell{{position:absolute;width:{WIDTH}px;height:{HEIGHT}px;overflow:hidden;display:flex;align-items:center;
 justify-content:center;isolation:isolate}}
 .t{{position:relative;isolation:isolate;flex:none}}
-.l{{display:block;position:relative;width:fit-content;white-space:nowrap}}
+.u{{position:relative}}
+.l{{display:block;position:relative;width:fit-content;white-space:nowrap;text-rendering:geometricPrecision}}
 .tx,.w,.c,.b{{display:inline-block}} .b{{position:relative}}
 """
