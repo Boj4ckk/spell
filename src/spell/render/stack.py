@@ -480,6 +480,8 @@ def _glyph_node(layer: model.GlyphLayer, line: model.TitleLine, box: LineBox, le
         stroke = skia.Paint(
             AntiAlias=True, Color=_argb(outline.color), Style=skia.Paint.kStroke_Style, StrokeWidth=width,
         )
+        if outline.round_join:
+            stroke.setStrokeJoin(skia.Paint.kRound_Join)
         passes.insert(0 if outline.under_fill else len(passes), (stroke, 0.0, 0.0))
 
     def draw(canvas: skia.Canvas) -> None:

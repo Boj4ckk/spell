@@ -188,10 +188,14 @@ class TextShadow:
 
 @dataclass
 class Outline:
-    """A stroke of total `width` centred on the glyph outline; `under_fill` is `paint-order: stroke fill`."""
+    """A stroke of total `width` centred on the glyph outline; `under_fill` is `paint-order: stroke fill`.
+
+    `round_join` is `stroke-linejoin: round`; the default is mitred.
+    """
     width: Length
     color: Color
     under_fill: bool = True
+    round_join: bool = False
 
 
 @dataclass
