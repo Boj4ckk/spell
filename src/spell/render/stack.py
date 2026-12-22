@@ -757,11 +757,14 @@ def _unit_at(units: list, index: int) -> Optional[_Unit]:
     return next((u for u in units if u.span[0] <= index < u.span[1]), None)
 
 
-def _animated(items: list, assigns: list, level: str, index: int, box: skia.Rect, color) -> list:
+def _animated(
+    items: list, assigns: list, level: str, index: int, box: skia.Rect, line: model.TitleLine, px: float,
+) -> list:
     """Return `items` wrapped as the unit of `level` holding character `index` is animated.
 
     An animated unit is an element of its own: its negative `z` layers stay inside it. The box of
-    `box_opacity` goes under the unit's first letter.
+    `box_opacity` goes under the unit's first letter; its overhang and radius change neither the pivot
+    nor the clips of the unit.
     """
     parts, element = [], False
     for kind, is_element, units in assigns:
@@ -770,9 +773,12 @@ def _animated(items: list, assigns: list, level: str, index: int, box: skia.Rect
             parts.append(unit)
             element = element or is_element
     backing = max((unit.transform.box_opacity for unit in parts), default=0.0)
-    if backing > 0 and color is not None:
-        paint = skia.Paint(AntiAlias=True, Color=_argb(color, min(1.0, backing)))
-        items = [_Node(draw=lambda canvas: canvas.drawRect(box, paint), rect=box), *items]
+    if backing > 0 and line.unit_box_color is not None:
+        paint = skia.Paint(AntiAlias=True, Color=_argb(line.unit_box_color, min(1.0, backing)))
+        painted = box.makeOutset(line.unit_box_overhang * px, 0)
+        # Skia bounds the radius as CSS does, to half the shorter side; at 0 it draws the plain rectangle.
+        radius = line.unit_box_radius * px
+        items = [_Node(draw=lambda canvas: canvas.drawRoundRect(painted, radius, radius, paint), rect=painted), *items]
     if not element:
         return items
     transforms = [unit.transform for unit in parts]
@@ -986,7 +992,7 @@ def _line_items(spec: model.TitleLine, line: LineBox, assigns: list, start: int,
                 items = build()
             else:
                 items = _letter_nodes((line_key, px, line.rise, k, *_xywh(letter.box), mix), build)
-        current += _animated(items, assigns, "letter", letter.index, letter.box, spec.unit_box_color)
+        current += _animated(items, assigns, "letter", letter.index, letter.box, spec, px)
         members.append(letter)
         following = line.letters[k + 1] if k + 1 < len(line.letters) else None
         if following is None or following.index != letter.index + len(letter.text):
@@ -997,12 +1003,12 @@ def _line_items(spec: model.TitleLine, line: LineBox, assigns: list, start: int,
         box = skia.Rect(members[0].box.left(), members[0].box.top(), members[0].box.right(), members[0].box.bottom())
         for member in members:
             box.join(member.box)
-        text += _animated(items, assigns, "word", members[0].index, box, spec.unit_box_color)
+        text += _animated(items, assigns, "word", members[0].index, box, spec, px)
     if spec.filters:
         text = [_Node(children=_stacked(text), image_filter=_filter_chain(spec.filters, px))]
     items = [_box_node(box, line.box, px, elapsed) for box in spec.boxes] + text
     # As CSS, the animated line is an element INSIDE the transformed one: its box and clip move with it.
-    items = _animated(items, assigns, "line", start, line.box, spec.unit_box_color)
+    items = _animated(items, assigns, "line", start, line.box, spec, px)
     matrix = _css_matrix(spec.transform, line.box, px)
     return items if matrix is None else [_Node(children=_stacked(items), matrix=matrix)]
 

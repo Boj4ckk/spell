@@ -297,6 +297,9 @@ class TitleLine:
         alt_layers, alt_last_word_layers: the same layers resolved with the second colour. `color_mix`
             interpolates every number and colour from the former to these, so they must have the same shape.
         unit_box_color: colour of the rectangle `box_opacity` fades in behind a unit.
+        unit_box_radius: corner radius of that rectangle, in em of the line; bounded as in CSS.
+        unit_box_overhang: em the rectangle reaches past the unit on the left and on the right; the text
+            does not move.
         size: font size, in em of the title's.
         line_height: multiple of the line's font size.
         letter_spacing: em added after every character.
@@ -314,6 +317,8 @@ class TitleLine:
     alt_layers: Optional[List[GlyphLayer]] = None
     alt_last_word_layers: Optional[List[GlyphLayer]] = None
     unit_box_color: Optional[Color] = None
+    unit_box_radius: float = 0.0
+    unit_box_overhang: float = 0.0
     size: float = 1.0
     line_height: float = 1.12
     letter_spacing: float = 0.0

@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shadows, masks, backdrop blur and their own animation). See `spell/scene/stack.py`.
 - `color_mix` and `box_opacity` tracks on the units of a stacked title.
 - `Outline(round_join=True)` rounds the corners of a stacked title's outline; mitred by default.
+- `TitleLine.unit_box_radius` and `unit_box_overhang` round the box behind a stacked title's unit and
+  widen it on the left and right, without moving the text; square and flush by default.
 - A letter of a stacked title that only moves, turns, grows or fades is painted once and its picture
   placed, within a 64 MB budget (`spell.render.stack.SPRITE_BYTES`, 0 to paint vectors).
 - `spell.io.close_sources(paths)`: close the decoders of some sources. `frames()` now closes only those
